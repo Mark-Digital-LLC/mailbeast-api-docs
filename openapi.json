@@ -5603,7 +5603,7 @@
             "name": "folder",
             "required": false,
             "in": "query",
-            "description": "Return only emails whose conversation is in this folder - the same folders your team sees in the dashboard. `inbox`: campaign conversations someone replied to. `untracked`: conversations outside any campaign. `important`, `snoozed`, `archived`: as flagged in the dashboard - `important` spans the other folders. An email that belongs to no conversation is in no folder and matches none of these.",
+            "description": "Return only emails whose conversation is in this folder - the same folders your team sees in the dashboard. `inbox`: campaign conversations someone replied to. A delivery failure notice (bounce) counts as a reply only until the lead is marked as bounced, so a conversation of a bounced lead with no real reply is not in `inbox`. `untracked`: conversations outside any campaign. `important`, `snoozed`, `archived`: as flagged in the dashboard - `important` spans the other folders. An email that belongs to no conversation is in no folder and matches none of these.",
             "schema": {
               "example": "inbox",
               "type": "string",
