@@ -186,7 +186,9 @@ the defaults below.
 | `useAllAccounts` | `true` | Send from every connected mailbox, or (`false`) only from `accounts`. |
 | `stopOnReply` | `true` | Stop follow-ups to a lead once they reply. |
 | `stopOnBounce` | `true` | Stop sending to a lead whose email hard-bounced. |
-| `stopCompanyOnReply` | `true` | A reply stops the sequence for every lead of the same company email domain (public domains such as gmail.com never match). |
+| `stopCompanyOnReply` | `true` | A reply stops the sequence for every lead of the same company email domain (public domains such as gmail.com never match). Which replies count: the next two settings. |
+| `stopCompanyScope` | `workspace` | `workspace`: a reply in any campaign of the workspace counts. `campaign`: only a reply in this campaign and its subsequences. Campaigns created before this setting use `campaign` until you change it. |
+| `stopCompanyCategories` | all except `lead_replied_out_of_office`, `lead_replied_wrong_person` | Reply types that stop the company: `lead_replied_interested`, `lead_replied_meeting_request`, `lead_replied_out_of_office`, `lead_replied_wrong_person`, `lead_replied_not_interested`, `lead_replied_unsubscribed`, `lead_replied_uncategorized`. An empty list means no reply stops the company. Campaigns created before this setting keep stopping on any reply, and their settings list every reply type. |
 | `highBounceAutoProtection` | `false` | Pause the campaign when its hard-bounce rate over the last 24 hours goes above 5%. |
 | `skipInvalidEmails` | `true` | Skip leads whose email verification is `invalid`. |
 | `skipUnknownEmails` | `true` | Skip leads whose email verification is `unknown`. |
@@ -238,7 +240,7 @@ The response returns the created campaign plus a lead-ingest summary:
     "accounts": ["123e4567-e89b-12d3-a456-426614174000"],
     "tags": [ { "id": "8debf023-6c1e-4b7a-9f3d-2a1b0c9d8e7f", "name": "q4-launch", "color": "#10B981" } ]
   },
-  "leads": { "submitted": 2, "created": 2, "duplicates": 0, "invalid": 0 },
+  "leads": { "submitted": 2, "created": 2, "duplicates": 0, "invalid": 0, "overStorageLimit": 0 },
   "launched": false
 }
 ```

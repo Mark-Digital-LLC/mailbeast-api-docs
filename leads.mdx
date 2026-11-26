@@ -6,6 +6,11 @@ description: Add, read, update and bulk-manage a campaign's leads.
 Leads live under a campaign. Add them, sync their state to your CRM, and manage
 them in bulk.
 
+Every lead carries `contactId`: its person in [Contacts](/contacts). One person in three
+campaigns is three leads with the same `contactId`, and their profile (name, company, custom
+fields) is the same in all of them. A lead added just before Contacts reached your workspace can
+have `contactId: null` for a few minutes, until it is linked to its person.
+
 ## Scopes
 
 | Action | Scope |
@@ -34,10 +39,37 @@ curl -X POST https://api.mailbeast.ai/v1/campaigns/{cid}/leads \
 
 ```json Response
 {
-  "summary": { "submitted": 2, "created": 2, "duplicates": 0, "invalid": 0 },
+  "summary": { "submitted": 2, "created": 2, "duplicates": 0, "invalid": 0, "inOtherCampaigns": 0, "overStorageLimit": 0,
+               "existingContacts": { "updated": 0, "unchanged": 0, "skipped": 0 } },
   "leads": [ { "id": "…", "email": "jane@acme.com", "status": "not_contacted", "…": "…" } ]
 }
 ```
+
+A lead takes up to 50 tags of up to 64 characters each. Tags belong to the person: the same tags
+show on their [contact](/contacts).
+
+To also skip people you already reach from another campaign, send
+`"skipIfInOtherCampaigns": true` next to `leads`. Those emails are not created and
+are counted in `summary.inOtherCampaigns`. It is off by default.
+
+A person who already exists in [Contacts](/contacts) is added too. Their details are
+shared by all their campaigns, and `mode` decides what happens to them, with the same
+modes as upserting contacts:
+
+| Mode | Their details |
+| --- | --- |
+| `fill_empty` (default) | Only their empty fields are filled. Tags you send are added to theirs. |
+| `overwrite` | Fields are replaced with the values you send. Tags you send are added to theirs. |
+| `skip` | Left as they are. |
+
+A missing or empty value never erases a field, and adding leads never removes a tag.
+`summary.existingContacts` counts these
+people by outcome: `updated`, `unchanged` (nothing new to write) and `skipped`.
+
+Contact storage is unlimited under fair use. If a workspace stores more contacts than fair use
+covers, emails that would be new contacts are skipped and counted in `summary.overStorageLimit`;
+leads whose contact already exists are still added. If none of the leads can be added, the request
+fails with `402 plan_limit_exceeded`. Use the chat in the MailBeast dashboard to request more.
 
 ## List and filter
 
@@ -122,10 +154,23 @@ Changing a lead's **email** safely re-runs the add / dedup / provider-detect
 pipeline, and is only allowed while the lead has not been contacted.
 </Note>
 
+<Note>
+A lead's details belong to the person and show in every campaign they are in.
+`customFields` sets **this campaign's** custom fields: a field of the campaign
+that you leave out, or send as `null`, is cleared. Fields from the person's
+other campaigns are kept.
+</Note>
+
 ## Bulk mutate
 
 One operation over an id list - `set_status`, `add_tags`, `remove_tags`, or
 `delete`. `delete` also accepts a `filter` instead of ids.
+
+<Note>
+A lead an email already went to is never deleted: it stays in its campaign with
+its history and in the campaign statistics. `delete` skips such leads and counts
+them in `failed` (`DELETE /v1/campaigns/{cid}/leads/{leadId}` answers 400).
+</Note>
 
 ```bash
 # add a tag to specific leads

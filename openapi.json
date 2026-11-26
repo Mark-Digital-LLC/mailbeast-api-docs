@@ -597,7 +597,7 @@
         ]
       },
       "post": {
-        "description": "Add 1-100 leads to a campaign. Each is deduplicated by email within the campaign and provider-detected. The response summarizes the outcome and returns the created leads.\n\nRequires one of the following scopes: `leads:write`, `leads:all`, `all:all`.",
+        "description": "Add 1-100 leads to a campaign. Each is deduplicated by email within the campaign and provider-detected. With `skipIfInOtherCampaigns: true`, emails that already exist in another campaign of the workspace are skipped too. A person who already exists in Contacts is added with their details handled by `mode` (default `fill_empty`). The response summarizes the outcome and returns the created leads.\n\nRequires one of the following scopes: `leads:write`, `leads:all`, `all:all`.",
         "operationId": "campaignLeads_add",
         "parameters": [
           {
@@ -1056,6 +1056,25 @@
               }
             }
           },
+          "402": {
+            "description": "A plan limit was reached - top up or upgrade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "plan_limit_exceeded",
+                    "message": "A plan limit was reached.",
+                    "status": 402,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
           "403": {
             "description": "The key lacks a required scope, or the plan does not include API access.",
             "content": {
@@ -1164,7 +1183,7 @@
         ]
       },
       "delete": {
-        "description": "Remove a single lead. Contacted leads are soft-deleted with a retention window.\n\nRequires one of the following scopes: `leads:write`, `leads:all`, `all:all`.",
+        "description": "Remove a single lead that no email has gone to yet. A lead an email already went to is never removed from its campaign (400): it keeps its history there and stays in the campaign statistics.\n\nRequires one of the following scopes: `leads:write`, `leads:all`, `all:all`.",
         "operationId": "campaignLeads_remove",
         "parameters": [
           {
@@ -1361,7 +1380,7 @@
     },
     "/v1/campaigns/{cid}/leads/mutate": {
       "post": {
-        "description": "Apply one operation (`set_status`, `add_tags`, `remove_tags`, or `delete`) across many leads. Target them by `ids`; `delete` also accepts a `filter`, or `all: true` to remove every lead. Reply-based statuses can only be set on leads that have already replied.\n\nRequires one of the following scopes: `leads:write`, `leads:all`, `all:all`.",
+        "description": "Apply one operation (`set_status`, `add_tags`, `remove_tags`, or `delete`) across many leads. Target them by `ids`; `delete` also accepts a `filter`, or `all: true` to remove every lead. `delete` skips leads an email already went to (they stay in the campaign with their history) and counts them in `failed`. Reply-based statuses can only be set on leads that have already replied.\n\nRequires one of the following scopes: `leads:write`, `leads:all`, `all:all`.",
         "operationId": "campaignLeads_mutate",
         "parameters": [
           {
@@ -9158,6 +9177,897 @@
           "Subsequences"
         ]
       }
+    },
+    "/v1/contacts": {
+      "get": {
+        "description": "Page through the people of the workspace, newest first, with their profile, status and campaigns. Filter by search, status, campaign or email domain.\n\nRequires one of the following scopes: `contacts:read`, `contacts:all`, `all:read`, `all:all`.",
+        "operationId": "contacts_list",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "Opaque cursor from a previous response’s `meta.nextCursor`. Omit for the first page. Contacts are ordered newest-first.",
+            "schema": {
+              "example": "eyJ0cyI6IjIwMjYtMDctMDJUMDA6MDA6MDAuMDAwWiIsImlkIjoiM2YxYzJiN2UtOWE0ZC00ZTE4LWIyYzEtNmQ4ZjVhMGU3YzkzIn0",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "example": 50,
+              "type": "number"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Match on email, first / last name or company.",
+            "schema": {
+              "example": "acme",
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Contact status: the furthest status of the person across their campaigns.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "not_contacted",
+                "scheduled",
+                "email_sent",
+                "failed",
+                "skipped",
+                "lead_replied_interested",
+                "lead_replied_meeting_request",
+                "lead_replied_out_of_office",
+                "lead_replied_bounce",
+                "lead_replied_wrong_person",
+                "lead_replied_not_interested",
+                "lead_replied_unsubscribed",
+                "lead_replied_uncategorized",
+                "lead_converted",
+                "lead_lost",
+                "blacklisted"
+              ]
+            }
+          },
+          {
+            "name": "campaignId",
+            "required": false,
+            "in": "query",
+            "description": "Only people in this campaign.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "domain",
+            "required": false,
+            "in": "query",
+            "description": "Only people with an email at this domain.",
+            "schema": {
+              "example": "acme.com",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactListApiResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "validation_failed",
+                    "message": "One or more fields are invalid.",
+                    "status": 400,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "details": [
+                      "name should not be empty"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "unauthenticated",
+                    "message": "Missing or invalid API key.",
+                    "status": 401,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks a required scope, or the plan does not include API access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authorization_error",
+                    "code": "permission_denied",
+                    "message": "This API key is missing the required scope.",
+                    "status": 403,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded - retry after the interval in the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Retry after the interval in the Retry-After header.",
+                    "status": 429,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "retryAfter": 30
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "List contacts",
+        "tags": [
+          "Contacts"
+        ]
+      },
+      "post": {
+        "description": "Create or update 1-1,000 people, matched by email. `mode` decides what happens to people who already exist (default `fill_empty`); a missing or empty value never erases a field, and the tags you send are added to the person's (an upsert never removes a tag; PATCH replaces them). A contact that fails validation is reported in `invalidRows` and the rest are saved. New people beyond the fair use of contact storage are not saved (`over_storage_limit`); if nobody in the request can be saved (all valid emails are new people and none fit), the request fails with 402. The body is limited to 1 MB: a bigger one fails with 413 `request_too_large`, so send full profiles in smaller requests.\n\nRequires one of the following scopes: `contacts:write`, `contacts:all`, `all:all`.",
+        "operationId": "contacts_upsert",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional. A unique key you generate (max 255 chars, such as a UUID) that makes this request safe to retry. Retrying with the same key replays the original response instead of repeating the operation. Reusing a key with a different body returns `422`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "example": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertContactsApiDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpsertContactsApiResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "validation_failed",
+                    "message": "One or more fields are invalid.",
+                    "status": 400,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "details": [
+                      "name should not be empty"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "unauthenticated",
+                    "message": "Missing or invalid API key.",
+                    "status": 401,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "A plan limit was reached - top up or upgrade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "plan_limit_exceeded",
+                    "message": "A plan limit was reached.",
+                    "status": 402,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks a required scope, or the plan does not include API access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authorization_error",
+                    "code": "permission_denied",
+                    "message": "This API key is missing the required scope.",
+                    "status": 403,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with current state - e.g. a request with the same Idempotency-Key is still being processed, or the operation partially applied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "conflict",
+                    "message": "The request conflicts with an existing resource.",
+                    "status": 409,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The Idempotency-Key was already used with a different request body. Use a new key for a new operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "idempotency_key_reused",
+                    "message": "The Idempotency-Key was already used with a different request body. Use a new key for a new operation.",
+                    "status": 422,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded - retry after the interval in the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Retry after the interval in the Retry-After header.",
+                    "status": 429,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "retryAfter": 30
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Upsert contacts",
+        "tags": [
+          "Contacts"
+        ]
+      }
+    },
+    "/v1/contacts/{id}": {
+      "get": {
+        "description": "One person with their profile, status and campaigns.\n\nRequires one of the following scopes: `contacts:read`, `contacts:all`, `all:read`, `all:all`.",
+        "operationId": "contacts_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "example": "019a7c3e-5b21-7d40-9e1f-2a3b4c5d6e7f",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactApiDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "validation_failed",
+                    "message": "One or more fields are invalid.",
+                    "status": 400,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "details": [
+                      "name should not be empty"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "unauthenticated",
+                    "message": "Missing or invalid API key.",
+                    "status": 401,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks a required scope, or the plan does not include API access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authorization_error",
+                    "code": "permission_denied",
+                    "message": "This API key is missing the required scope.",
+                    "status": 403,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "not_found",
+                    "message": "Resource not found.",
+                    "status": 404,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded - retry after the interval in the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Retry after the interval in the Retry-After header.",
+                    "status": 429,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "retryAfter": 30
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Get a contact",
+        "tags": [
+          "Contacts"
+        ]
+      },
+      "patch": {
+        "description": "Change a person’s profile; it shows in every campaign they are in. The fields you send are written as given (`null` or an empty string clears one), the rest stay. Pass the `version` you read: if the contact changed since, the request fails with 409 `contact_version_conflict`. The email cannot change.\n\nRequires one of the following scopes: `contacts:write`, `contacts:all`, `all:all`.",
+        "operationId": "contacts_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "example": "019a7c3e-5b21-7d40-9e1f-2a3b4c5d6e7f",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional. A unique key you generate (max 255 chars, such as a UUID) that makes this request safe to retry. Retrying with the same key replays the original response instead of repeating the operation. Reusing a key with a different body returns `422`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "example": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateContactApiDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactApiDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "validation_failed",
+                    "message": "One or more fields are invalid.",
+                    "status": 400,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "details": [
+                      "name should not be empty"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "unauthenticated",
+                    "message": "Missing or invalid API key.",
+                    "status": 401,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks a required scope, or the plan does not include API access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authorization_error",
+                    "code": "permission_denied",
+                    "message": "This API key is missing the required scope.",
+                    "status": 403,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "not_found",
+                    "message": "Resource not found.",
+                    "status": 404,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with current state - e.g. a request with the same Idempotency-Key is still being processed, or the operation partially applied.\n\nThe request conflicts with current state - e.g. a request with the same Idempotency-Key is still being processed, or the operation partially applied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "conflict",
+                    "message": "The request conflicts with an existing resource.",
+                    "status": 409,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The Idempotency-Key was already used with a different request body. Use a new key for a new operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "idempotency_key_reused",
+                    "message": "The Idempotency-Key was already used with a different request body. Use a new key for a new operation.",
+                    "status": 422,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded - retry after the interval in the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Retry after the interval in the Retry-After header.",
+                    "status": 429,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "retryAfter": 30
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Update a contact",
+        "tags": [
+          "Contacts"
+        ]
+      },
+      "delete": {
+        "description": "Delete a person everywhere: they leave every campaign (planned emails are canceled) and the workspace. An unsubscribe or block on the address stays. While an email to the person is being sent, the request fails with 409 `contact_sending_now`; retry in a few seconds. If one of their campaigns was busy or the person was added to a campaign at the same moment, it fails with 409 `contact_delete_conflict`: the person may already have left some campaigns, and a retry finishes the delete.\n\nRequires one of the following scopes: `contacts:write`, `contacts:all`, `all:all`.",
+        "operationId": "contacts_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "example": "019a7c3e-5b21-7d40-9e1f-2a3b4c5d6e7f",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional. A unique key you generate (max 255 chars, such as a UUID) that makes this request safe to retry. Retrying with the same key replays the original response instead of repeating the operation. Reusing a key with a different body returns `422`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "example": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteContactApiResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "validation_failed",
+                    "message": "One or more fields are invalid.",
+                    "status": 400,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "details": [
+                      "name should not be empty"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "unauthenticated",
+                    "message": "Missing or invalid API key.",
+                    "status": 401,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks a required scope, or the plan does not include API access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authorization_error",
+                    "code": "permission_denied",
+                    "message": "This API key is missing the required scope.",
+                    "status": 403,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "not_found",
+                    "message": "Resource not found.",
+                    "status": 404,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with current state - e.g. a request with the same Idempotency-Key is still being processed, or the operation partially applied.\n\nThe request conflicts with current state - e.g. a request with the same Idempotency-Key is still being processed, or the operation partially applied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "conflict",
+                    "message": "The request conflicts with an existing resource.",
+                    "status": 409,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The Idempotency-Key was already used with a different request body. Use a new key for a new operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "idempotency_key_reused",
+                    "message": "The Idempotency-Key was already used with a different request body. Use a new key for a new operation.",
+                    "status": 422,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded - retry after the interval in the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Retry after the interval in the Retry-After header.",
+                    "status": 429,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "retryAfter": 30
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Delete a contact",
+        "tags": [
+          "Contacts"
+        ]
+      }
     }
   },
   "info": {
@@ -9182,6 +10092,10 @@
     {
       "name": "Leads",
       "description": "Add, read, update and bulk-manage a campaign’s leads."
+    },
+    {
+      "name": "Contacts",
+      "description": "The people of the workspace, one per email across all campaigns: list, upsert, update and delete."
     },
     {
       "name": "Workspace",
@@ -9511,6 +10425,13 @@
             "format": "uuid",
             "example": "c9e5b1a3-7f24-4d80-a6b9-2e4f8c0d1a37"
           },
+          "contactId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The person in Contacts (`/v1/contacts/{contactId}`): one contact per email across all campaigns.",
+            "example": "019a7c3e-5b21-7d40-9e1f-2a3b4c5d6e7f"
+          },
           "email": {
             "type": "string",
             "example": "jane@acme.com"
@@ -9728,6 +10649,7 @@
             "maxLength": 128
           },
           "tags": {
+            "maxItems": 50,
             "example": [
               "vip",
               "q4"
@@ -9782,10 +10704,50 @@
             "items": {
               "$ref": "#/components/schemas/LeadInputApiDto"
             }
+          },
+          "skipIfInOtherCampaigns": {
+            "type": "boolean",
+            "default": false,
+            "description": "Skip leads whose email already exists in another campaign of the workspace. They are not created and are counted in `summary.inOtherCampaigns`. Default false."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "fill_empty",
+              "overwrite",
+              "skip"
+            ],
+            "default": "fill_empty",
+            "description": "What to do with the details of a person who already exists in Contacts (their details are shared by all their campaigns): `fill_empty` fills only their empty fields, `overwrite` replaces fields with the values you send, `skip` leaves them as they are. The lead is added in every mode, a missing or empty value never erases a field, and tags you send are added to the person's (never removed). The same modes as [upserting contacts](/contacts)."
           }
         },
         "required": [
           "leads"
+        ]
+      },
+      "ExistingContactsSummaryDto": {
+        "type": "object",
+        "properties": {
+          "updated": {
+            "type": "number",
+            "example": 1,
+            "description": "Their details changed."
+          },
+          "unchanged": {
+            "type": "number",
+            "example": 0,
+            "description": "Nothing to change: the request had no new values for them."
+          },
+          "skipped": {
+            "type": "number",
+            "example": 0,
+            "description": "Left as they are (`mode: skip`)."
+          }
+        },
+        "required": [
+          "updated",
+          "unchanged",
+          "skipped"
         ]
       },
       "AddLeadsSummaryDto": {
@@ -9810,13 +10772,34 @@
             "type": "number",
             "example": 0,
             "description": "Rejected (invalid or unprocessable)."
+          },
+          "inOtherCampaigns": {
+            "type": "number",
+            "example": 0,
+            "description": "Skipped because the email already exists in another campaign of the workspace (only with `skipIfInOtherCampaigns: true`, otherwise 0)."
+          },
+          "overStorageLimit": {
+            "type": "number",
+            "example": 0,
+            "description": "Skipped: these emails would be new contacts, and the workspace already stores more contacts than fair use covers. Leads whose contact already exists are always added. Use the chat in the MailBeast dashboard to request more."
+          },
+          "existingContacts": {
+            "description": "Created leads whose person already existed in Contacts, by what `mode` did to their details: `updated`, `unchanged` (nothing to change), `skipped` (`mode: skip`).",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExistingContactsSummaryDto"
+              }
+            ]
           }
         },
         "required": [
           "submitted",
           "created",
           "duplicates",
-          "invalid"
+          "invalid",
+          "inOtherCampaigns",
+          "overStorageLimit",
+          "existingContacts"
         ]
       },
       "AddLeadsApiResponseDto": {
@@ -9883,6 +10866,7 @@
             "example": "Berlin, Germany"
           },
           "tags": {
+            "maxItems": 50,
             "example": [
               "vip",
               "q4"
@@ -9925,7 +10909,7 @@
               "lead_lost",
               "blacklisted"
             ],
-            "description": "Only user-settable statuses are allowed; platform-managed ones such as `email_sent` or `scheduled` are rejected. Reply-based statuses (`lead_replied_*`, `lead_converted`) require the lead to have already replied. `lead_lost` and `blacklisted` can be set at any time."
+            "description": "Only user-settable statuses are allowed; platform-managed ones such as `email_sent` or `scheduled` are rejected. Reply-based statuses (`lead_replied_*`, `lead_converted`) require the lead to have already replied. `lead_lost` and `blacklisted` can be set at any time. `lead_replied_unsubscribed` and `blacklisted` also add the address to the workspace blocklist: the person gets no more emails from any campaign, and their leads in other campaigns become `blacklisted`."
           }
         }
       },
@@ -10038,10 +11022,11 @@
               "lead_lost",
               "blacklisted"
             ],
-            "description": "Required for `set_status`. Only user-settable statuses are allowed; platform-managed ones such as `email_sent` or `scheduled` are rejected. Reply-based statuses (`lead_replied_*`, `lead_converted`) require the lead to have already replied. `lead_lost` and `blacklisted` can be set at any time."
+            "description": "Required for `set_status`. Only user-settable statuses are allowed; platform-managed ones such as `email_sent` or `scheduled` are rejected. Reply-based statuses (`lead_replied_*`, `lead_converted`) require the lead to have already replied. `lead_lost` and `blacklisted` can be set at any time. `lead_replied_unsubscribed` and `blacklisted` also add the address to the workspace blocklist: the person gets no more emails from any campaign, and their leads in other campaigns become `blacklisted`."
           },
           "tags": {
             "description": "Required for `add_tags` / `remove_tags`.",
+            "maxItems": 50,
             "example": [
               "vip",
               "q4"
@@ -10102,6 +11087,13 @@
             "type": "string",
             "format": "uuid",
             "example": "c9e5b1a3-7f24-4d80-a6b9-2e4f8c0d1a37"
+          },
+          "contactId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The person in Contacts (`/v1/contacts/{contactId}`): one contact per email across all campaigns.",
+            "example": "019a7c3e-5b21-7d40-9e1f-2a3b4c5d6e7f"
           },
           "email": {
             "type": "string",
@@ -10297,7 +11289,39 @@
           "stopCompanyOnReply": {
             "type": "boolean",
             "example": true,
-            "description": "When a lead replies, stop the sequence for every other lead of the same company email domain (someone@acme.com replies → all other @acme.com leads stop). Public domains such as gmail.com or outlook.com are never matched. Default `true`."
+            "description": "When someone replies, stop the sequence for every other lead of the same company email domain (someone@acme.com replies → all other @acme.com leads stop). Which replies count: `stopCompanyScope` and `stopCompanyCategories`. Public domains such as gmail.com or outlook.com are never matched. Default `true`."
+          },
+          "stopCompanyScope": {
+            "type": "string",
+            "enum": [
+              "workspace",
+              "campaign"
+            ],
+            "example": "workspace",
+            "description": "Where a reply counts for `stopCompanyOnReply`: `workspace` - a reply in any campaign of this workspace; `campaign` - only a reply in this campaign and its subsequences. Default `workspace` for a new campaign; campaigns created before this setting use `campaign` until it is changed."
+          },
+          "stopCompanyCategories": {
+            "type": "array",
+            "example": [
+              "lead_replied_interested",
+              "lead_replied_meeting_request",
+              "lead_replied_not_interested",
+              "lead_replied_unsubscribed",
+              "lead_replied_uncategorized"
+            ],
+            "description": "Reply types (the category of the reply) that stop the company for `stopCompanyOnReply`. Default for a new campaign: every reply type except `lead_replied_out_of_office` and `lead_replied_wrong_person` (campaigns created before this setting stop on every reply type until it is changed). An empty list means no reply stops the company.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "lead_replied_interested",
+                "lead_replied_meeting_request",
+                "lead_replied_out_of_office",
+                "lead_replied_wrong_person",
+                "lead_replied_not_interested",
+                "lead_replied_unsubscribed",
+                "lead_replied_uncategorized"
+              ]
+            }
           },
           "highBounceAutoProtection": {
             "type": "boolean",
@@ -10633,6 +11657,38 @@
             "example": true,
             "description": "A reply stops the sequence for every lead of the same company email domain."
           },
+          "stopCompanyScope": {
+            "type": "string",
+            "enum": [
+              "workspace",
+              "campaign"
+            ],
+            "example": "workspace",
+            "description": "`workspace` - a reply in any campaign of this workspace counts; `campaign` - only a reply in this campaign and its subsequences."
+          },
+          "stopCompanyCategories": {
+            "type": "array",
+            "example": [
+              "lead_replied_interested",
+              "lead_replied_meeting_request",
+              "lead_replied_not_interested",
+              "lead_replied_unsubscribed",
+              "lead_replied_uncategorized"
+            ],
+            "description": "Reply types that stop the company.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "lead_replied_interested",
+                "lead_replied_meeting_request",
+                "lead_replied_out_of_office",
+                "lead_replied_wrong_person",
+                "lead_replied_not_interested",
+                "lead_replied_unsubscribed",
+                "lead_replied_uncategorized"
+              ]
+            }
+          },
           "highBounceAutoProtection": {
             "type": "boolean",
             "example": false,
@@ -10707,6 +11763,8 @@
           "useAllAccounts",
           "stopOnBounce",
           "stopCompanyOnReply",
+          "stopCompanyScope",
+          "stopCompanyCategories",
           "highBounceAutoProtection",
           "skipInvalidEmails",
           "skipUnknownEmails",
@@ -11005,13 +12063,19 @@
             "type": "number",
             "example": 2,
             "description": "Rejected as invalid/unparseable."
+          },
+          "overStorageLimit": {
+            "type": "number",
+            "example": 0,
+            "description": "New emails skipped because the contact storage of the workspace has no room for them (fair use reached)."
           }
         },
         "required": [
           "submitted",
           "created",
           "duplicates",
-          "invalid"
+          "invalid",
+          "overStorageLimit"
         ]
       },
       "CreateCampaignApiResponseDto": {
@@ -11659,7 +12723,8 @@
             "enum": [
               "starter",
               "pro",
-              "max"
+              "max",
+              null
             ],
             "nullable": true,
             "example": "pro",
@@ -11670,7 +12735,8 @@
             "nullable": true,
             "enum": [
               "active",
-              "on_hold"
+              "on_hold",
+              null
             ],
             "example": "active",
             "description": "`active`, `on_hold`, or null (no Lead Finder subscription)."
@@ -12102,7 +13168,8 @@
             "enum": [
               "warming_up",
               "maintaining",
-              "active_with_campaigns"
+              "active_with_campaigns",
+              null
             ],
             "description": "Where the mailbox is in its warmup lifecycle. Null until warmup starts."
           },
@@ -15359,7 +16426,7 @@
               "not_contacted": 2,
               "already_enrolled": 1
             },
-            "description": "Leads that did not enter, by reason: `not_contacted` (never emailed - a subsequence continues a conversation), `already_enrolled` (a lead enters each subsequence once), `suppressed` (unsubscribed, bounced or blacklisted), `company_replied` (a colleague at the same company replied in the campaign or one of its subsequences, and the campaign stops the company on a reply), `lead_removed`, `not_accepting` (the campaign is not active or paused - draft, completed or deleted -, the subsequence is completed or deleted, or the plan does not include subsequences; a subsequence that is paused or was never turned on still takes leads), `thread_unavailable` (step 1 replies in the same thread but the conversation's thread could not be found). Any other key also means the lead did not enter."
+            "description": "Leads that did not enter, by reason: `not_contacted` (never emailed - a subsequence continues a conversation), `already_enrolled` (a lead enters each subsequence once), `suppressed` (unsubscribed, bounced or blacklisted), `company_replied` (a colleague at the same company replied in the campaign or one of its subsequences, and the campaign stops the company on a reply), `lead_removed`, `lead_stopped` (sending to the lead was stopped: moved to another campaign or finalized), `not_accepting` (the campaign is not active or paused - draft, completed or deleted -, the subsequence is completed or deleted, or the plan does not include subsequences; a subsequence that is paused or was never turned on still takes leads), `thread_unavailable` (step 1 replies in the same thread but the conversation's thread could not be found). Any other key also means the lead did not enter."
           },
           "notFound": {
             "type": "number",
@@ -15371,6 +16438,576 @@
           "enrolled",
           "skipped",
           "notFound"
+        ]
+      },
+      "ContactVerificationApiView": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "example": "valid"
+          },
+          "subStatus": {
+            "type": "string",
+            "nullable": true
+          },
+          "verifiedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "ContactCampaignApiDto": {
+        "type": "object",
+        "properties": {
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "a7d4e2f1-08b3-4c65-9e7a-1b2c3d4e5f60"
+          },
+          "campaignName": {
+            "type": "string",
+            "example": "Q4 Product Launch Outreach"
+          },
+          "leadId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The person’s lead in that campaign (`/v1/campaigns/{campaignId}/leads/{leadId}`).",
+            "example": "c9e5b1a3-7f24-4d80-a6b9-2e4f8c0d1a37"
+          },
+          "leadStatus": {
+            "type": "string",
+            "enum": [
+              "not_contacted",
+              "scheduled",
+              "email_sent",
+              "failed",
+              "skipped",
+              "lead_replied_interested",
+              "lead_replied_meeting_request",
+              "lead_replied_out_of_office",
+              "lead_replied_bounce",
+              "lead_replied_wrong_person",
+              "lead_replied_not_interested",
+              "lead_replied_unsubscribed",
+              "lead_replied_uncategorized",
+              "lead_converted",
+              "lead_lost",
+              "blacklisted"
+            ],
+            "example": "email_sent"
+          },
+          "inSequence": {
+            "type": "boolean",
+            "description": "The campaign (or one of its subsequences) still has emails to send this person."
+          }
+        },
+        "required": [
+          "campaignId",
+          "campaignName",
+          "leadId",
+          "leadStatus",
+          "inSequence"
+        ]
+      },
+      "ContactApiDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "019a7c3e-5b21-7d40-9e1f-2a3b4c5d6e7f"
+          },
+          "email": {
+            "type": "string",
+            "example": "anna@northwind.io"
+          },
+          "firstName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Anna"
+          },
+          "lastName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Berg"
+          },
+          "companyName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Northwind"
+          },
+          "jobTitle": {
+            "type": "string",
+            "nullable": true,
+            "example": "Head of Sales"
+          },
+          "website": {
+            "type": "string",
+            "nullable": true,
+            "example": "northwind.io"
+          },
+          "linkedinProfile": {
+            "type": "string",
+            "nullable": true
+          },
+          "location": {
+            "type": "string",
+            "nullable": true,
+            "example": "Berlin"
+          },
+          "tags": {
+            "example": [
+              "vip"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "customFields": {
+            "type": "object",
+            "additionalProperties": true,
+            "example": {
+              "industry": "SaaS"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_contacted",
+              "scheduled",
+              "email_sent",
+              "failed",
+              "skipped",
+              "lead_replied_interested",
+              "lead_replied_meeting_request",
+              "lead_replied_out_of_office",
+              "lead_replied_bounce",
+              "lead_replied_wrong_person",
+              "lead_replied_not_interested",
+              "lead_replied_unsubscribed",
+              "lead_replied_uncategorized",
+              "lead_converted",
+              "lead_lost",
+              "blacklisted",
+              null
+            ],
+            "nullable": true,
+            "description": "`blacklisted` while the address or its domain is on the workspace blocklist; otherwise the furthest status of the person across their campaigns; null if they are in no campaign, or if every campaign row of theirs was blocked and the block was lifted later."
+          },
+          "doNotContact": {
+            "type": "boolean",
+            "description": "Unsubscribed, blocked or bounced. An unsubscribe or a bounce stops the campaign where it happened, a block (the workspace blocklist) stops every campaign; adding the person to a campaign from Contacts skips them."
+          },
+          "inSequence": {
+            "type": "boolean",
+            "description": "Some campaign still has emails to send this person."
+          },
+          "verification": {
+            "$ref": "#/components/schemas/ContactVerificationApiView"
+          },
+          "provider": {
+            "type": "string",
+            "example": "google",
+            "description": "Mailbox provider of the address."
+          },
+          "emailsSent": {
+            "type": "number",
+            "example": 3,
+            "description": "Emails sent to the person across all campaigns."
+          },
+          "repliedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "campaigns": {
+            "description": "Campaigns the person is in, newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContactCampaignApiDto"
+            }
+          },
+          "version": {
+            "type": "number",
+            "example": 2,
+            "description": "Pass it back in PATCH; a newer version → 409 `contact_version_conflict`."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "tags",
+          "customFields",
+          "doNotContact",
+          "inSequence",
+          "verification",
+          "provider",
+          "emailsSent",
+          "campaigns",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "ContactListMetaDto": {
+        "type": "object",
+        "properties": {
+          "hasMore": {
+            "type": "boolean",
+            "example": true
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true,
+            "example": "eyJ0cyI6IjIwMjYtMDctMDJUMDA6MDA6MDAuMDAwWiIsImlkIjoiM2YxYzJiN2UtOWE0ZC00ZTE4LWIyYzEtNmQ4ZjVhMGU3YzkzIn0"
+          }
+        },
+        "required": [
+          "hasMore"
+        ]
+      },
+      "ContactListApiResponseDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContactApiDto"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ContactListMetaDto"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ]
+      },
+      "ContactInputApiDto": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 128
+          },
+          "lastName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 128
+          },
+          "companyName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 256
+          },
+          "jobTitle": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 128
+          },
+          "website": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 512
+          },
+          "linkedinProfile": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 512
+          },
+          "location": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 128
+          },
+          "tags": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "maxItems": 50,
+            "example": [
+              "vip"
+            ]
+          },
+          "customFields": {
+            "type": "object",
+            "description": "Custom fields by key (`{{custom_<key>}}` in templates). A key you send is set, a key you leave out is kept. On an update `null` or `\"\"` clears that key and `customFields: null` clears them all; on an upsert empty values are ignored and `mode` decides whether existing values change. A value of an image or url field must be an absolute http(s) URL.",
+            "nullable": true
+          },
+          "customFieldLabels": {
+            "type": "object",
+            "description": "Labels of NEW custom fields of the workspace (key → label), as the lead editor sends them. An existing field keeps its own label."
+          },
+          "customFieldTypes": {
+            "type": "object",
+            "description": "Types of NEW custom fields of the workspace (key → text | url | number | date | image). An existing field keeps its own type."
+          },
+          "email": {
+            "type": "string",
+            "example": "anna@northwind.io",
+            "format": "email",
+            "maxLength": 254
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "UpsertContactsApiDto": {
+        "type": "object",
+        "properties": {
+          "contacts": {
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "1-1000 people, matched by email (case-insensitive). The request body is limited to 1 MB.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContactInputApiDto"
+            }
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "fill_empty",
+              "overwrite",
+              "skip"
+            ],
+            "default": "fill_empty",
+            "description": "What to do with a person who already exists: `fill_empty` fills only their empty fields, `overwrite` replaces fields with the values you send, `skip` leaves them as they are. In both `fill_empty` and `overwrite` the tags you send are added to the person's tags: an upsert never removes a tag (PATCH replaces them). A missing or empty value never erases a field."
+          }
+        },
+        "required": [
+          "contacts"
+        ]
+      },
+      "ContactUpsertSummaryDto": {
+        "type": "object",
+        "properties": {
+          "submitted": {
+            "type": "number",
+            "example": 4
+          },
+          "created": {
+            "type": "number",
+            "example": 1
+          },
+          "updated": {
+            "type": "number",
+            "example": 1
+          },
+          "unchanged": {
+            "type": "number",
+            "example": 0
+          },
+          "skipped": {
+            "type": "number",
+            "example": 0
+          },
+          "invalid": {
+            "type": "number",
+            "example": 1,
+            "description": "Contacts that failed validation (see `invalidRows`)."
+          },
+          "duplicates": {
+            "type": "number",
+            "example": 1,
+            "description": "Repeats of an email earlier in the same request (merged into one person)."
+          },
+          "overStorageLimit": {
+            "type": "number",
+            "example": 0
+          }
+        },
+        "required": [
+          "submitted",
+          "created",
+          "updated",
+          "unchanged",
+          "skipped",
+          "invalid",
+          "duplicates",
+          "overStorageLimit"
+        ]
+      },
+      "ContactUpsertResultApiDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "anna@northwind.io",
+            "description": "The email as stored (lowercase, trimmed)."
+          },
+          "contactId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "null only for `over_storage_limit`."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "skipped",
+              "over_storage_limit"
+            ],
+            "description": "`created` new person; `updated` existing person, fields changed; `unchanged` nothing to change; `skipped` existing person left as is (`mode: skip`); `over_storage_limit` new person not saved: contact storage is at its fair use."
+          }
+        },
+        "required": [
+          "email",
+          "outcome"
+        ]
+      },
+      "ContactUpsertInvalidRowApiDto": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "number",
+            "example": 3,
+            "description": "Index in `contacts` (from 0)."
+          },
+          "reason": {
+            "type": "string",
+            "example": "website must be a URL address"
+          }
+        },
+        "required": [
+          "index",
+          "reason"
+        ]
+      },
+      "UpsertContactsApiResponseDto": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/ContactUpsertSummaryDto"
+          },
+          "results": {
+            "description": "Each valid email once, in request order.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContactUpsertResultApiDto"
+            }
+          },
+          "invalidRows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContactUpsertInvalidRowApiDto"
+            }
+          }
+        },
+        "required": [
+          "summary",
+          "results",
+          "invalidRows"
+        ]
+      },
+      "UpdateContactApiDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Version the edit is based on (from the contact); a newer one → 409 contact_version_conflict"
+          },
+          "firstName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 128
+          },
+          "lastName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 128
+          },
+          "companyName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 256
+          },
+          "jobTitle": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 128
+          },
+          "website": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 512
+          },
+          "linkedinProfile": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 512
+          },
+          "location": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 128
+          },
+          "tags": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "maxItems": 50,
+            "example": [
+              "vip"
+            ]
+          },
+          "customFields": {
+            "type": "object",
+            "description": "Custom fields by key (`{{custom_<key>}}` in templates). A key you send is set, a key you leave out is kept. On an update `null` or `\"\"` clears that key and `customFields: null` clears them all; on an upsert empty values are ignored and `mode` decides whether existing values change. A value of an image or url field must be an absolute http(s) URL.",
+            "nullable": true
+          },
+          "customFieldLabels": {
+            "type": "object",
+            "description": "Labels of NEW custom fields of the workspace (key → label), as the lead editor sends them. An existing field keeps its own label."
+          },
+          "customFieldTypes": {
+            "type": "object",
+            "description": "Types of NEW custom fields of the workspace (key → text | url | number | date | image). An existing field keeps its own type."
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "DeleteContactApiResponseDto": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "deleted"
         ]
       }
     }

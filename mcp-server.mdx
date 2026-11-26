@@ -113,8 +113,8 @@ approved connection appears as an API key named **"&lt;App&gt; (MCP)"** - for ex
 
 | You approve | The assistant can | Behind it |
 | --- | --- | --- |
-| **View** (always included) | Read campaigns, sequences, leads, mailboxes and their health, emails and replies, analytics, Lead Finder searches, plan usage | API key with `all:read` |
-| **View + Make changes and send email** | Everything above, plus: create, change, start, pause and delete campaigns; add, update and delete leads; change, pause and remove mailboxes; connect Google / Microsoft mailboxes by link; mark conversations read; reply to and forward emails; send test emails | API key with `all:all` |
+| **View** (always included) | Read campaigns, sequences, leads, contacts, mailboxes and their health, emails and replies, analytics, Lead Finder searches, plan usage | API key with `all:read` |
+| **View + Make changes and send email** | Everything above, plus: create, change, start, pause and delete campaigns; add, update and delete leads and contacts; change, pause and remove mailboxes; connect Google / Microsoft mailboxes by link; mark conversations read; reply to and forward emails; send test emails | API key with `all:all` |
 
 **Read-only means read-only**: the assistant can't change anything or send email. It
 still sees the content it reads - your emails, replies and lead data - and passes it
@@ -243,7 +243,7 @@ or a finished sequence - from the same mailbox, in the same thread. See
 
 | Tool | What it does | Access |
 | --- | --- | --- |
-| `add_leads` | Adds up to 100 leads per call to a campaign (deduplicated by email) | Write |
+| `add_leads` | Adds up to 100 leads per call to a campaign (deduplicated by email; optionally skips emails already in other campaigns) | Write |
 | `list_leads` | A campaign's leads with status and engagement (opened, clicked, replied) | Read |
 | `get_lead` | One lead with custom fields and sequence progress | Read |
 | `find_lead_by_email` | Finds leads by email across all campaigns | Read |
@@ -252,6 +252,16 @@ or a finished sequence - from the same mailbox, in the same thread. See
 | `bulk_add_lead_tags` | Adds tags to up to 1000 leads | Write |
 | `bulk_remove_lead_tags` | Removes tags from up to 1000 leads | Write |
 | `delete_leads` | Deletes leads from a campaign by ids, by filter, or all | Write |
+
+### Contacts
+
+| Tool | What it does | Access |
+| --- | --- | --- |
+| `list_contacts` | The people of the workspace (one per email), with profile, status and their campaigns | Read |
+| `get_contact` | One person with custom fields, status and the campaigns they are in | Read |
+| `upsert_contacts` | Adds or updates up to 1000 people by email, without putting them in a campaign | Write |
+| `update_contact` | Changes a person's profile in every campaign they are in | Write |
+| `delete_contact` | Deletes a person everywhere: they leave every campaign and the workspace | Write |
 
 ### Emails
 

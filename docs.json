@@ -37,6 +37,7 @@
               "subsequences",
               "emails",
               "leads",
+              "contacts",
               "workspace",
               "analytics"
             ]
@@ -125,6 +126,17 @@
               "DELETE /v1/campaigns/{cid}/leads/{leadId}",
               "POST /v1/campaigns/{cid}/leads/mutate",
               "GET /v1/leads/search"
+            ]
+          },
+          {
+            "group": "Contacts",
+            "openapi": "openapi.json",
+            "pages": [
+              "POST /v1/contacts",
+              "GET /v1/contacts",
+              "GET /v1/contacts/{id}",
+              "PATCH /v1/contacts/{id}",
+              "DELETE /v1/contacts/{id}"
             ]
           },
           {

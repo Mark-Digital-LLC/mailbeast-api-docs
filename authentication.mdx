@@ -28,6 +28,7 @@ behind them.
 | `campaigns:read` / `campaigns:write` | Read / create &amp; update campaigns and their subsequences |
 | `campaigns:lifecycle` | Start / pause / resume sending, turn subsequences on and off, move leads into a subsequence (spends quota) |
 | `leads:read` / `leads:write` | Read / ingest campaign leads |
+| `contacts:read` / `contacts:write` | Read / upsert, update and delete the people of the workspace |
 | `emails:read` / `emails:send` / `emails:write` | Read emails / send replies &amp; forwards (billable) / mark-read &amp; delete |
 | `accounts:read` / `accounts:write` | Read / connect &amp; update sending mailboxes |
 | `metrics:read` | Read campaign &amp; workspace analytics |
@@ -42,7 +43,7 @@ requires a **granular** scope; any wildcard that covers it is accepted just the 
 
 | Wildcard | Covers |
 | --- | --- |
-| `campaigns:all` / `leads:all` / `emails:all` / `accounts:all` | Every action within that one domain |
+| `campaigns:all` / `leads:all` / `contacts:all` / `emails:all` / `accounts:all` | Every action within that one domain |
 | `all:read` | Every read-only scope, across all domains |
 | `all:all` | Everything - **except** `apikeys:manage` |
 

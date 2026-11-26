@@ -41,7 +41,9 @@ discovery. Docs: https://developer.mailbeast.ai (full page list: `/llms.txt`).
   both. A step from `GET` shows variant A as `subject` + `body` too - send only its
   `variants` back. `settings.abTestingOptimization: true` later keeps the best-replying variant.
 - **Settings** = the campaign's Settings page: `stopOnReply`, `stopOnBounce`,
-  `stopCompanyOnReply`, `highBounceAutoProtection`, `skipInvalidEmails` /
+  `stopCompanyOnReply` (+ `stopCompanyScope` `workspace` | `campaign` and
+  `stopCompanyCategories`: the reply types that stop the company, default all except
+  out of office and wrong person), `highBounceAutoProtection`, `skipInvalidEmails` /
   `skipUnknownEmails` / `skipRiskyEmails`, `trackOpens`, `trackClicks`,
   `sendAsTextOnly` / `sendFirstAsText` (exclusive; `sendAsTextOnly` turns tracking and
   `unsubscribeLinkBody` off), `emailProviderMatching`, `unsubscribeLinkHeader`, `unsubscribeLinkBody`,
@@ -68,7 +70,21 @@ discovery. Docs: https://developer.mailbeast.ai (full page list: `/llms.txt`).
   `endDate` = last sending day (until its end in the campaign timezone), then the
   campaign completes; it can't be before `startDate`; `endDate: null` on update removes it.
 - **Leads**: 1-100 per `POST /v1/campaigns/{cid}/leads`; deduplicated by email per
-  campaign; malformed addresses are counted as `invalid`, not rejected.
+  campaign; malformed addresses are counted as `invalid`, not rejected. Every lead
+  carries `contactId`, its person in Contacts (`null` for a few minutes for a lead
+  not linked yet).
+- **Contacts** (`contacts:read` / `contacts:write`): one person per email across all
+  campaigns, the same profile everywhere. `POST /v1/contacts` upserts 1-1,000 by email
+  without adding anyone to a campaign; `mode` `fill_empty` (default) / `overwrite` /
+  `skip` decides what happens to existing people, an empty value never erases, and
+  tags are always added to the person's (never removed; `PATCH` replaces them).
+  The answer has `results[]` (`email`, `contactId`, `outcome`) and `invalidRows[]`
+  (`index`, `reason`). `PATCH /v1/contacts/{id}` needs the `version` you read
+  (`409 contact_version_conflict` if it changed); `DELETE` removes the person from
+  every campaign (`409 contact_sending_now` + `Retry-After` while an email is going
+  out; `409 contact_delete_conflict` may come after some campaigns were left, a retry
+  finishes it). A body over 1 MB fails with `413 request_too_large` (split it).
+  Webhooks carry `lead.contactId` (absent while a lead is not linked yet).
 - **Subsequences** (follow-up flows of a campaign that start on a lead status, reply,
   open, click or a finished sequence): `GET|POST /v1/campaigns/{id}/subsequences`,
   `GET|PATCH|DELETE /v1/subsequences/{id}`, `/enable` / `/pause` / `/resume`, and
