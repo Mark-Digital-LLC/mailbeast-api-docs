@@ -14756,13 +14756,13 @@
             "type": "number",
             "example": 42.5,
             "nullable": true,
-            "description": "uniqueLeads opened / leads contacted."
+            "description": "Leads who opened / leads contacted. In workspace totals only campaigns with open tracking count (their leads in both parts), so it can differ from `totals.opens.uniqueLeads / totals.leadsContacted`; null when no such campaign sent in the period."
           },
           "click": {
             "type": "number",
             "example": 8.1,
             "nullable": true,
-            "description": "uniqueLeads clicked / leads contacted."
+            "description": "Leads who clicked / leads contacted. In workspace totals only campaigns with click tracking count (their leads in both parts); null when no such campaign sent in the period."
           },
           "reply": {
             "type": "number",
