@@ -15,9 +15,9 @@ plan limit (`402`) or the rate limit (`429`) - so nothing catches you off guard.
 
 ## Check your usage before you spend
 
-`GET /v1/usage` returns how much you've used and have left, grouped by product.
-Email Outreach and Lead Finder are separate products, so each is reported on its
-own - your Email Outreach plan limits and your Lead Finder credit balance.
+`GET /v1/usage` returns how much you've used and have left: your plan limits under
+`emailOutreach`, and your Lead Finder credit balance on its own under `leadFinder`.
+Lead Finder is part of every plan; its balance includes plan credits and credit packs.
 
 ```bash
 curl https://api.mailbeast.ai/v1/usage \
@@ -27,14 +27,14 @@ curl https://api.mailbeast.ai/v1/usage \
 ```json
 {
   "emailOutreach": {
-    "planName": "pro",
+    "planName": "Pro+",
     "limits": [
       { "limitType": "monthly_emails",  "used": 1240, "limit": 100000, "remaining": 98760, "isUnlimited": false, "usagePercentage": 1.24 },
-      { "limitType": "active_contacts", "used": 5000, "limit": 25000,  "remaining": 20000, "isUnlimited": false, "usagePercentage": 20 }
+      { "limitType": "active_contacts", "used": 5000, "limit": 40000,  "remaining": 35000, "isUnlimited": false, "usagePercentage": 12.5 }
     ]
   },
   "leadFinder": {
-    "credits": { "limitType": "lead_finder_credits", "used": 0, "limit": 500, "remaining": 500, "isUnlimited": false, "usagePercentage": 0 }
+    "credits": { "limitType": "lead_finder_credits", "used": 1200, "limit": 6000, "remaining": 4800, "isUnlimited": false, "usagePercentage": 20 }
   }
 }
 ```
@@ -47,9 +47,9 @@ decision you control.
 
 ## Subscription: everything you pay for, in one place
 
-`GET /v1/account/subscription` groups your billing by product. **Email Outreach**
-and **Lead Finder** are independent subscriptions, each with its own billing cycle
-and renewal date.
+`GET /v1/account/subscription` returns your plan, its status, billing cycle, trial
+and add-ons. Lead Finder is part of every plan, so it has no subscription of its
+own: `leadFinder` is always `null` and stays in the response for compatibility.
 
 ```bash
 curl https://api.mailbeast.ai/v1/account/subscription \
@@ -59,7 +59,7 @@ curl https://api.mailbeast.ai/v1/account/subscription \
 ```json
 {
   "emailOutreach": {
-    "planName": "pro",
+    "planName": "Pro+",
     "status": "active",
     "billingInterval": "monthly",
     "currentPeriodEnd": "2026-08-01T00:00:00.000Z",
@@ -72,27 +72,20 @@ curl https://api.mailbeast.ai/v1/account/subscription \
       "emailValidation": 0
     }
   },
-  "leadFinder": {
-    "tier": "pro",
-    "status": "active",
-    "billingInterval": "annual",
-    "currentPeriodEnd": "2027-02-01T00:00:00.000Z",
-    "cancelAtPeriodEnd": false
-  }
+  "leadFinder": null
 }
 ```
 
-- **Your Email Outreach status** - `active`, `on_hold`, or `inactive` when you have
+- **Your subscription status** - `active`, `on_hold`, or `inactive` when you have
   no active subscription (for example, on the free plan).
-- **`currentPeriodEnd`** - when each product's current paid period ends. It renews
-  then, or ends if `cancelAtPeriodEnd` is `true`, and is `null` when there's no
-  active subscription. Each product has its own, so they can differ.
-- **Your Email Outreach add-ons** - the extra capacity you've purchased, in units.
+- **`currentPeriodEnd`** - when the current paid period ends. It renews then, or
+  ends if `cancelAtPeriodEnd` is `true`, and is `null` when there's no active
+  subscription.
+- **Your add-ons** - the extra capacity you've purchased, in units.
   They're already folded into the caps in `GET /v1/usage`, so this is just the
   breakdown. `null` when you have no add-ons, and while the plan is on hold, since
   the extra capacity isn't active then either.
-- **Your Lead Finder subscription** - billed separately from Email Outreach.
-  `null` if you don't have one. The Lead Finder credit balance itself lives in
+- **`leadFinder`** - always `null`. Your Lead Finder credit balance lives in
   `GET /v1/usage` under `leadFinder.credits`.
 
 ## Workspace identity

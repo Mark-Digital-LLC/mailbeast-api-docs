@@ -18,7 +18,7 @@ discovery. Docs: https://developer.mailbeast.ai (full page list: `/llms.txt`).
   the user picks the workspace and read-only or read + write); scripts send the same
   API key as a Bearer header. Never put a key in the URL. It lists only the tools
   the connection's permissions allow.
-- API access requires the Pro+ plan or an enterprise contract (`403` otherwise).
+- API access requires the Pro+ or The Beast plan, or an enterprise contract (`403` otherwise).
 - Scopes are `resource:action` (`campaigns:read`, `leads:write`, `emails:send`, …)
   plus wildcards (`campaigns:all`, `all:read`, `all:all`). `apikeys:manage` is never
   covered by a wildcard.

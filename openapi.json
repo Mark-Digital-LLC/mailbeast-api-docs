@@ -3431,7 +3431,7 @@
     },
     "/v1/usage": {
       "get": {
-        "description": "Everything you have used and everything you have left, grouped by product: your Email Outreach plan limits and your Lead Finder credits. Check it before a large send or import. For billing cycles and renewal dates, see `GET /v1/account/subscription`.\n\nRequires one of the following scopes: `usage:read`, `all:read`, `all:all`.",
+        "description": "Everything you have used and everything you have left: your plan limits and your Lead Finder credits. Check it before a large send or import. For billing cycles and renewal dates, see `GET /v1/account/subscription`.\n\nRequires one of the following scopes: `usage:read`, `all:read`, `all:all`.",
         "operationId": "workspace_usage",
         "parameters": [],
         "responses": {
@@ -3642,7 +3642,7 @@
     },
     "/v1/account/subscription": {
       "get": {
-        "description": "Everything you pay for, grouped by product: your Email Outreach subscription and your separate Lead Finder subscription. Each has its own plan, status, and billing cycle.\n\nRequires one of the following scopes: `usage:read`, `all:read`, `all:all`.",
+        "description": "Your subscription: plan, status, billing cycle, trial and add-ons. Lead Finder is part of every plan: its credits are in /v1/usage, and `leadFinder` here is always null (kept for compatibility).\n\nRequires one of the following scopes: `usage:read`, `all:read`, `all:all`.",
         "operationId": "workspace_subscription",
         "parameters": [],
         "responses": {
@@ -12444,11 +12444,11 @@
         "properties": {
           "planName": {
             "type": "string",
-            "example": "pro",
-            "description": "Your Email Outreach plan."
+            "example": "Pro+",
+            "description": "Your plan."
           },
           "limits": {
-            "description": "The four Email Outreach plan limits.",
+            "description": "The four plan limits.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PlanUsageLimitDto"
@@ -12526,7 +12526,7 @@
         "type": "object",
         "properties": {
           "emailOutreach": {
-            "description": "Your Email Outreach plan usage - the four plan limits.",
+            "description": "Your plan usage - the four plan limits.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/EmailOutreachUsageDto"
@@ -12534,7 +12534,7 @@
             ]
           },
           "leadFinder": {
-            "description": "Your Lead Finder usage - a separate product with its own credit balance.",
+            "description": "Your Lead Finder credits - part of every plan, with their own balance.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/LeadFinderUsageDto"
@@ -12656,8 +12656,8 @@
         "properties": {
           "planName": {
             "type": "string",
-            "example": "pro",
-            "description": "Your Email Outreach plan."
+            "example": "Pro+",
+            "description": "Your plan."
           },
           "status": {
             "type": "string",
@@ -12751,7 +12751,7 @@
             "type": "string",
             "format": "date-time",
             "nullable": true,
-            "description": "When the current Lead Finder paid period ends - its own cycle, independent of the Email Outreach plan."
+            "description": "When the current Lead Finder paid period ended. The field is always null."
           },
           "cancelAtPeriodEnd": {
             "type": "boolean",
@@ -12770,7 +12770,7 @@
         "type": "object",
         "properties": {
           "emailOutreach": {
-            "description": "Your Email Outreach subscription - plan, billing cycle, trial, and add-ons.",
+            "description": "Your subscription - plan, billing cycle, trial, and add-ons.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/EmailOutreachSubscriptionDto"
@@ -12779,7 +12779,7 @@
           },
           "leadFinder": {
             "nullable": true,
-            "description": "Your separate Lead Finder subscription, or null if you have none.",
+            "description": "Always null: Lead Finder is part of your plan and its credits are in /v1/usage. Kept for compatibility.",
             "type": "object",
             "allOf": [
               {
