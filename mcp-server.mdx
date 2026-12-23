@@ -114,7 +114,7 @@ approved connection appears as an API key named **"&lt;App&gt; (MCP)"** - for ex
 | You approve | The assistant can | Behind it |
 | --- | --- | --- |
 | **View** (always included) | Read campaigns, sequences, leads, contacts, mailboxes and their health, emails and replies, analytics, Lead Finder searches, plan usage | API key with `all:read` |
-| **View + Make changes and send email** | Everything above, plus: create, change, start, pause and delete campaigns; add, update and delete leads and contacts; change, pause and remove mailboxes; connect Google / Microsoft mailboxes by link; mark conversations read; reply to and forward emails; send test emails | API key with `all:all` |
+| **View + Make changes and send email** | Everything above, plus: create, change, start, pause and delete campaigns; add, update and delete leads and contacts; change, pause and remove mailboxes; connect Google / Microsoft mailboxes by link; mark conversations read; reply to and forward emails; send test emails; start email verification of leads (spends verification credits) | API key with `all:all` |
 
 **Read-only means read-only**: the assistant can't change anything or send email. It
 still sees the content it reads - your emails, replies and lead data - and passes it
@@ -244,7 +244,7 @@ or a finished sequence - from the same mailbox, in the same thread. See
 | Tool | What it does | Access |
 | --- | --- | --- |
 | `add_leads` | Adds up to 100 leads per call to a campaign (deduplicated by email; optionally skips emails already in other campaigns) | Write |
-| `list_leads` | A campaign's leads with status and engagement (opened, clicked, replied) | Read |
+| `list_leads` | A campaign's leads with status, email verification status and engagement (opened, clicked, replied) | Read |
 | `get_lead` | One lead with custom fields and sequence progress | Read |
 | `find_lead_by_email` | Finds leads by email across all campaigns | Read |
 | `update_lead` | Changes a lead's fields, tags, custom fields or status | Write |
@@ -252,6 +252,8 @@ or a finished sequence - from the same mailbox, in the same thread. See
 | `bulk_add_lead_tags` | Adds tags to up to 1000 leads | Write |
 | `bulk_remove_lead_tags` | Removes tags from up to 1000 leads | Write |
 | `delete_leads` | Deletes leads from a campaign by ids, by filter, or all | Write |
+| `verify_leads` | Starts email verification for selected leads or the whole campaign (spends verification credits) | Write |
+| `get_lead_verification` | The latest verification run of a campaign: progress, verdict counts, why it failed | Read |
 
 ### Contacts
 
@@ -306,6 +308,9 @@ or a finished sequence - from the same mailbox, in the same thread. See
 | "Only workspace owners and admins can connect apps" | Ask an owner or admin of that workspace to connect, or to change your role |
 | "This connection request has expired" | A sign-in request lasts 30 minutes and works once - start connecting again from the app |
 | The assistant has no tools to create, change or send | You connected with **Make changes and send email** off. Connect again with it on and delete the old key |
+| `verify_leads` is missing | The connection has no `leads:verify` permission: an API key with chosen permissions that do not include it (`leads:write` alone is not enough; `leads:all` and full access include it). Permissions of a key cannot be changed: create a new key with `leads:verify` in Settings → API, or connect again with **Make changes and send email** on |
+| `verify_leads` answers `verification_already_running` | One verification run per campaign at a time. Follow it with `get_lead_verification` and start the next one when it has ended |
+| `verify_leads` answers `verification_unavailable` | Email verification is temporarily unavailable. Nothing was started or charged; try again in a minute |
 | `connect_mailboxes` is missing | Sign-in connections don't take passwords. Use `start_oauth_connect` for Google / Microsoft, or connect SMTP/IMAP in the dashboard |
 | The app shows **Reconnect** / "Authorization failed" / `401` | The key was deleted or the connection expired. Connect again |
 | Claude: "Couldn't reach the MCP server" | Check that your network allows `mcp.mailbeast.ai`, then reconnect. If it persists, send us the `ofid_…` reference Claude shows |

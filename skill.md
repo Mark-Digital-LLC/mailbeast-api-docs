@@ -73,6 +73,32 @@ discovery. Docs: https://developer.mailbeast.ai (full page list: `/llms.txt`).
   campaign; malformed addresses are counted as `invalid`, not rejected. Every lead
   carries `contactId`, its person in Contacts (`null` for a few minutes for a lead
   not linked yet).
+- **Email verification by address** (`all:all` only): for addresses that are in no
+  campaign. `POST /v1/email-verifications` with `{ "email" }` answers 200 with the
+  verdict (`status`: `valid` / `invalid` / `risky` / `unknown`, plus `subStatus`), one
+  credit per verdict, `unknown` free; `503 verification_unavailable` is not charged, retry after
+  `Retry-After`. `POST /v1/email-verifications/bulk` with `{ "emails": [1-1000] }`
+  answers 202 with `verification.id` (one malformed address rejects the whole request);
+  poll `GET /v1/email-verifications/bulk/{id}` no sooner than `pollAfterSeconds`, read
+  `results` (`notVerified > 0` = addresses without a verdict, not charged), then
+  page `GET /v1/email-verifications/bulk/{id}/results`. Nothing is added to a campaign
+  or to Contacts. For a campaign's own leads use the lead verification below.
+- **Email verification** (`leads:verify` to start, `leads:read` to read): a campaign
+  also emails leads that were never verified (`not_verified`). `POST
+  /v1/campaigns/{cid}/leads/verify` with EXACTLY ONE of `ids` (1-1000) or `all: true`
+  answers 202 with `queued` (unique addresses) and `verification.id`; then poll `GET
+  /v1/campaigns/{cid}/leads/verification` no sooner than `pollAfterSeconds`. Read
+  `results`, not only `status`: `completed` with `results.notVerified > 0` left those
+  leads unverified. One run per campaign (`409 verification_already_running` with
+  `details: [{ verificationId }]` when the run is known); it covers the leads that exist when it starts.
+  Leads being verified (`pending`) are held from sending until the verdict; by default
+  a campaign then skips `invalid` and `unknown` and still emails `risky`. One credit per
+  `valid` / `invalid` / `risky` verdict (`email_validation` in `GET /v1/usage`);
+  `all: true` verifies and charges every lead without a verdict. `402` = the balance
+  does not cover the selection (nothing started), `503 verification_unavailable` =
+  nothing started, retry after `Retry-After`. A verdict belongs to the person: a lead
+  linked to its contact (`contactId`) shares it with every campaign with that email. `GET /v1/campaigns/{cid}/leads?verification=…`
+  filters leads by verdict (repeat the key for several).
 - **Contacts** (`contacts:read` / `contacts:write`): one person per email across all
   campaigns, the same profile everywhere. `POST /v1/contacts` upserts 1-1,000 by email
   without adding anyone to a campaign; `mode` `fill_empty` (default) / `overwrite` /

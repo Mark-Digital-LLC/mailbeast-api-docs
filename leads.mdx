@@ -1,6 +1,6 @@
 ---
 title: Leads
-description: Add, read, update and bulk-manage a campaign's leads.
+description: Add, read, update, verify and bulk-manage a campaign's leads.
 ---
 
 Leads live under a campaign. Add them, sync their state to your CRM, and manage
@@ -17,6 +17,8 @@ have `contactId: null` for a few minutes, until it is linked to its person.
 | --- | --- |
 | List / get / search leads | `leads:read` |
 | Add / update / delete / bulk-mutate | `leads:write` |
+| Verify lead emails (spends verification credits) | `leads:verify` |
+| Read a verification run | `leads:read` |
 
 ## Add leads
 
@@ -94,7 +96,8 @@ curl "https://api.mailbeast.ai/v1/campaigns/{cid}/leads?limit=50&cursor=eyJ0cyI6
 }
 ```
 
-Filter by `status`, `tags`, `search` (email / name / company), or `engagement`. Keep requesting
+Filter by `status`, `tags`, `search` (email / name / company), `engagement`, or
+[`verification`](#verify-lead-emails). Keep requesting
 with `?cursor=meta.nextCursor` until `meta.hasMore` is `false` (then `nextCursor`
 is `null`). `limit` defaults to 50 (max 250).
 
@@ -191,6 +194,135 @@ curl -X POST https://api.mailbeast.ai/v1/campaigns/{cid}/leads/mutate \
   -H "Content-Type: application/json" \
   -d '{ "operation": "delete", "all": true }'
 ```
+
+## Verify lead emails
+
+A campaign also emails leads that were never verified. Verification gives each address a verdict,
+and the campaign then skips the ones you do not want to email:
+
+| `verification.status` of a lead | Sending |
+| --- | --- |
+| `valid` | sent |
+| `invalid`, `unknown` | skipped by default |
+| `risky` | sent by default; skipped when the campaign is set to skip risky addresses |
+| `not_verified` | sent as usual |
+| `pending` (being verified) | held until the verdict |
+
+Start a run with **exactly one** selection: `ids` (1-1000 lead ids) or `all: true` (every lead of
+the campaign without a verdict). Anything else is a `400`, including an empty body, `ids: []` and
+both fields at once, so a request that lost its body never verifies a whole campaign.
+
+```bash
+# selected leads
+curl -X POST https://api.mailbeast.ai/v1/campaigns/{cid}/leads/verify \
+  -H "Authorization: Bearer $MAILBEAST_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "ids": ["…", "…"] }'
+
+# every lead of the campaign without a verdict
+curl -X POST https://api.mailbeast.ai/v1/campaigns/{cid}/leads/verify \
+  -H "Authorization: Bearer $MAILBEAST_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "all": true }'
+```
+
+```json Response (202)
+{
+  "queued": 742,
+  "requested": 760,
+  "skipped": { "alreadyVerified": 15, "inProgress": 0, "notFound": 3, "emptyEmail": 0 },
+  "verification": { "id": "…", "status": "processing", "total": 742, "processed": 0 },
+  "pollAfterSeconds": 15
+}
+```
+
+`queued` counts unique email addresses, not leads. With `all: true`, `requested` and `skipped` are
+`null`. When no run is started, `queued` is `0` and `verification` is `null`: every selected lead
+already has a verdict, or is being verified right now by a run of another campaign the same person
+is in (with `ids` those are counted in `skipped.inProgress`).
+
+The run works in the background. Ask for its state no sooner than `pollAfterSeconds`:
+
+```bash
+curl https://api.mailbeast.ai/v1/campaigns/{cid}/leads/verification \
+  -H "Authorization: Bearer $MAILBEAST_API_KEY"
+```
+
+```json Response
+{
+  "verification": {
+    "id": "…", "status": "completed", "source": "api",
+    "total": 742, "processed": 742,
+    "results": { "valid": 650, "invalid": 40, "risky": 22, "unknown": 10, "notVerified": 20 },
+    "remaining": null,
+    "createdAt": "…", "updatedAt": "…", "completedAt": "…",
+    "error": null,
+    "pollAfterSeconds": null
+  }
+}
+```
+
+This is the latest run of the campaign from any source (`api`, `dashboard` or `import`), so compare
+its `id` with the one you started. `verification` is `null` when the campaign has no run.
+
+<Warning>
+Read `results`, not only `status`. A run can end `completed` with `results.notVerified > 0`: those
+addresses could not be verified, their leads are `not_verified` again and are emailed as usual.
+</Warning>
+
+While the run is at work, `remaining` is the number of addresses without a verdict yet. A `failed`
+run carries `error.code`: `insufficient_credits`, `interrupted` or `internal_error`. The verdicts it
+produced before failing are kept and can be charged; the other leads are `not_verified` again and you can
+start a new run for them.
+
+Right after a start the run can read `pending` with `total: 0` for a moment, while its leads are
+being picked: that is a run being prepared, not an empty one.
+
+To read the verdict of each lead, filter the list. Repeat the parameter for several statuses:
+
+```bash
+curl "https://api.mailbeast.ai/v1/campaigns/{cid}/leads?verification=invalid&verification=unknown" \
+  -H "Authorization: Bearer $MAILBEAST_API_KEY"
+```
+
+A lead can also carry `unreachable`, a verdict of older checks. A run's `results.risky` counts it, so
+to list everything a run counted as risky, pass both values. The campaign setting that skips risky
+addresses does not apply to `unreachable`: such a lead is emailed.
+
+<Note>
+While a run is at work, leads change status between pages, so a filtered walk can miss or repeat
+leads. Filter after the run has ended.
+</Note>
+
+What to know before you start a run:
+
+- **What it covers.** The leads that exist when it starts. Leads added while it runs are not part
+  of it and stay `not_verified`. Leads that already have a verdict are not verified again
+  (`unknown` is a final verdict).
+- **One run per campaign.** A second request answers `409 verification_already_running`, with the
+  id of the run in `details: [{ "verificationId": "…" }]` when it is known. Start the next one when it ends.
+- **Sending while it runs.** In an active campaign a lead being verified is held on every step and
+  gets its emails after the verdict. To send to verified addresses only, pause the campaign before
+  adding leads and resume it after the run.
+- **After the verdicts.** The campaign applies its skip settings at once to all its leads with a
+  skipped verdict, not only the ones in `ids`: leads that were not emailed yet are marked skipped,
+  and scheduled emails are canceled for all of them, including the remaining steps of leads that
+  were already emailed (those keep their lead status).
+- **The verdict belongs to the person.** A lead linked to its contact (it has a `contactId`) shares
+  its verification status with the same email address in the other campaigns of the workspace. A run
+  here holds that person there too, and the verdict applies there by each campaign's own settings.
+  A lead that is not linked yet keeps a status of its own.
+- **Credits.** One verification credit per address that gets a `valid`, `invalid` or `risky`
+  verdict; `unknown` and addresses the run could not verify are free. The request checks that your
+  balance covers the whole selection and answers `402 plan_limit_exceeded` otherwise (nothing is
+  started, so you can pass fewer `ids`). Credits are reserved when the run starts working: if
+  several runs were accepted on the same balance, a later one can end `failed` with
+  `insufficient_credits`. `all: true` verifies and charges every lead without a verdict, including
+  leads that will get no more emails. Your balance is `email_validation` in `GET /v1/usage`.
+- **It does not stop.** Pausing, completing or deleting the campaign does not stop a run.
+- **Retries.** With an `Idempotency-Key`, a repeat within 24 hours returns the first answer and
+  verifies nothing new. `503 verification_unavailable` (with `Retry-After`) means nothing was
+  started or charged.
 
 ## Search across campaigns
 

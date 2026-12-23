@@ -38,6 +38,7 @@
               "emails",
               "leads",
               "contacts",
+              "email-verification",
               "workspace",
               "analytics"
             ]
@@ -125,6 +126,8 @@
               "PATCH /v1/campaigns/{cid}/leads/{leadId}",
               "DELETE /v1/campaigns/{cid}/leads/{leadId}",
               "POST /v1/campaigns/{cid}/leads/mutate",
+              "POST /v1/campaigns/{cid}/leads/verify",
+              "GET /v1/campaigns/{cid}/leads/verification",
               "GET /v1/leads/search"
             ]
           },
@@ -137,6 +140,16 @@
               "GET /v1/contacts/{id}",
               "PATCH /v1/contacts/{id}",
               "DELETE /v1/contacts/{id}"
+            ]
+          },
+          {
+            "group": "Email verification",
+            "openapi": "openapi.json",
+            "pages": [
+              "POST /v1/email-verifications",
+              "POST /v1/email-verifications/bulk",
+              "GET /v1/email-verifications/bulk/{id}",
+              "GET /v1/email-verifications/bulk/{id}/results"
             ]
           },
           {

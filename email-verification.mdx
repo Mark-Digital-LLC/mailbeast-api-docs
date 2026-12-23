@@ -1,0 +1,172 @@
+---
+title: Email verification
+description: Verify email addresses from your own lists - one per request or in bulk, with no campaign.
+---
+
+Verify addresses you keep somewhere else: an enrichment table, a CRM, a script. You send the
+address, you get the verdict. Nothing is added to a campaign or to [Contacts](/contacts).
+
+To verify the leads of a campaign, use [Verify lead emails](/leads#verify-lead-emails) instead: it
+also holds their emails until the verdict.
+
+## Scopes
+
+Every request of this page needs a key with `all:all`. No narrower scope covers it.
+
+## Verify one address
+
+The verdict comes in the same response, usually within a few seconds and at most about 30. Set your
+client timeout to 40 seconds or more.
+
+```bash
+curl -X POST https://api.mailbeast.ai/v1/email-verifications \
+  -H "Authorization: Bearer $MAILBEAST_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "email": "jane@acme.com" }'
+```
+
+```json Response
+{
+  "email": "jane@acme.com",
+  "status": "valid",
+  "subStatus": "email_ok",
+  "acceptAll": false,
+  "role": false,
+  "disposable": false,
+  "freeProvider": false,
+  "hasMxRecord": true,
+  "suggestion": null
+}
+```
+
+| `status` | Meaning | `subStatus` | Charged |
+| --- | --- | --- | --- |
+| `valid` | The mailbox accepts mail | `email_ok`, `is_role` | yes |
+| `invalid` | The mailbox does not exist or cannot receive mail | `failed_syntax_check`, `failed_mx_check`, `failed_no_mailbox`, `failed_disabled_mailbox` | yes |
+| `risky` | The address cannot be confirmed: an accept-all domain, a disposable address, a full inbox, a mail server that put the check off, refused it or dropped it | `accept_all`, `is_disposable`, `full_inbox`, `failed_greylisted`, `failed_smtp_check` | yes |
+| `unknown` | The mail server answered with something that cannot be read as yes or no | `failed_smtp_check` | no |
+
+`failed_smtp_check` is the one reason found under two verdicts: read it together with `status`. New
+`subStatus` values may be added, so treat one you do not know as "see `status`".
+
+`email` in the answer is the address trimmed and in lower case: match it to your own rows without
+regard to letter case.
+
+The flags describe the address apart from the verdict:
+
+- `role`: a shared address such as `info@`. Its `status` depends on the mailbox and the domain like
+  for any other address (`valid` with `is_role` when the mailbox accepts mail, `risky` on an
+  accept-all domain), so filter on `role` to drop them.
+- `acceptAll`: `true` when the domain is known to accept mail for any address. `false` or `null` does
+  not rule it out.
+- `hasMxRecord`: the domain publishes an MX record. A domain without one is still checked at its own
+  host.
+- `suggestion`: a likely correction for a mistyped domain, the domain only (`gmail.com`).
+
+### Errors
+
+| Status | `code` | What to do |
+| --- | --- | --- |
+| `400` | `validation_failed` | The body is not `{ "email": "<address>" }` |
+| `401` | `unauthenticated` | The key is missing or not valid |
+| `403` | `permission_denied` | The key does not have `all:all` |
+| `402` | `plan_limit_exceeded` | The workspace has no verification credits left |
+| `429` | `rate_limited` | Wait `Retry-After` seconds. See [rate limits](/authentication#rate-limits) |
+| `409` | `conflict` | A request with the same `Idempotency-Key` is still at work. Wait for it |
+| `422` | `idempotency_key_reused` | The `Idempotency-Key` was already used with another body |
+| `503` | `verification_unavailable` | The check could not be done right now. Nothing was charged; retry after `Retry-After` seconds |
+
+### One request per row
+
+Tools that enrich a table row by row (Clay and similar) can call this endpoint from an HTTP request
+column:
+
+- Method `POST`, URL `https://api.mailbeast.ai/v1/email-verifications`
+- Headers `Authorization: Bearer <your key>` and `Content-Type: application/json`
+- Body `{ "email": "<the email column>" }`
+- Read `status` from the response. To drop shared addresses such as `info@`, filter on `role`, not on
+  `status`
+- Match the answer to the row by position, not by `email`: it comes back in lower case
+- Timeout of 40 seconds or more
+
+Keep the column at or below 2 requests per second: the API allows 120 requests per minute per
+workspace, shared with everything else your keys do. For a long list, a
+[bulk run](#verify-a-list) is faster than one request per row.
+
+## Verify a list
+
+Send up to 1000 addresses. The answer is immediate (`202`) and the run works in the background.
+Every address must be well-formed: one malformed address rejects the whole request (`400`) and no
+run is started.
+
+```bash
+curl -X POST https://api.mailbeast.ai/v1/email-verifications/bulk \
+  -H "Authorization: Bearer $MAILBEAST_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "emails": ["jane@acme.com", "tom@globex.com"] }'
+```
+
+```json Response
+{
+  "verification": {
+    "id": "f3b6c1d2-4e5a-4b7c-8d9e-0a1b2c3d4e5f", "status": "processing", "source": "api",
+    "total": 2, "processed": 0,
+    "results": { "valid": 0, "invalid": 0, "risky": 0, "unknown": 0, "notVerified": null },
+    "remaining": 2,
+    "createdAt": "…", "updatedAt": "…", "completedAt": null,
+    "error": null,
+    "pollAfterSeconds": 15
+  }
+}
+```
+
+Repeated addresses are verified once, whatever their letter case. Ask for the state no sooner than `pollAfterSeconds`:
+
+```bash
+curl https://api.mailbeast.ai/v1/email-verifications/bulk/{id} \
+  -H "Authorization: Bearer $MAILBEAST_API_KEY"
+```
+
+When `status` is `completed` or `failed`, read the verdicts:
+
+```bash
+curl "https://api.mailbeast.ai/v1/email-verifications/bulk/{id}/results?limit=100" \
+  -H "Authorization: Bearer $MAILBEAST_API_KEY"
+```
+
+```json Response
+{
+  "data": [
+    { "email": "jane@acme.com", "status": "valid", "subStatus": "email_ok", "acceptAll": false, "role": false, "disposable": false, "freeProvider": false, "hasMxRecord": true, "suggestion": null }
+  ],
+  "meta": { "hasMore": false, "nextCursor": null }
+}
+```
+
+Pass `meta.nextCursor` as `?cursor=` for the next page (`limit` up to 500). Results appear while the
+run is at work, in no particular order, so read the full list once the run has ended.
+
+<Warning>
+Read `results`, not only `status`. A run can end `completed` with `results.notVerified > 0`: those
+addresses got no verdict. They are not in the results list and were not charged. Addresses with
+the verdict `unknown` are in the list and are not charged either.
+</Warning>
+
+A `failed` run carries `error.code`: `insufficient_credits`, `interrupted` or `internal_error`. The
+verdicts it produced before failing are kept and can be charged; start a new run for the rest.
+
+## Credits
+
+Verification spends the workspace's verification credits, the same ones the dashboard uses
+(`email_validation` in `GET /v1/usage`).
+
+- A verdict costs one credit: `valid`, `invalid` or `risky`. `unknown` costs none, in a single
+  request and in a bulk run alike.
+- A bulk run needs a credit for every address of the request to start; you are charged only for
+  the verdicts it produced. Credits are taken when the run begins work: if other runs spent them in
+  between, the run fails with `insufficient_credits`.
+- In a bulk run, a mail server that stays silent through every retry ends `risky` with
+  `failed_smtp_check` and is charged. In a single request the same case is `503` and free.
+- `503 verification_unavailable` is never charged.
+- With an [`Idempotency-Key`](/idempotency), a retry of a request that has answered returns that
+  answer for 24 hours and is not charged again. A retry sent while the first request is still at work gets `409`.

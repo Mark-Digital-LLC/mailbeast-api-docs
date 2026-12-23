@@ -371,7 +371,7 @@
     },
     "/v1/campaigns/{cid}/leads": {
       "get": {
-        "description": "Page through a campaign’s leads with filters (status, tags, search, engagement: opened / clicked / not opened).\n\nRequires one of the following scopes: `leads:read`, `leads:all`, `all:read`, `all:all`.",
+        "description": "Page through a campaign’s leads with filters (status, tags, search, engagement: opened / clicked / not opened, email verification status).\n\nRequires one of the following scopes: `leads:read`, `leads:all`, `all:read`, `all:all`.",
         "operationId": "campaignLeads_list",
         "parameters": [
           {
@@ -472,6 +472,30 @@
                 "clicked",
                 "not_opened"
               ]
+            }
+          },
+          {
+            "name": "verification",
+            "required": false,
+            "in": "query",
+            "description": "Email verification status is ANY of these. Repeat the param (`?verification=not_verified&verification=unknown`) or pass a single value. `pending` = being verified right now; `unreachable` = a verdict of older checks that run results count as `risky` (to list everything a run counted as risky, pass both; the setting that skips risky addresses does not apply to it). While a verification run is at work, leads change status between pages: a filtered walk started during a run can miss or repeat leads, so filter after the run has ended.",
+            "schema": {
+              "example": [
+                "not_verified"
+              ],
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "valid",
+                  "invalid",
+                  "risky",
+                  "unknown",
+                  "not_verified",
+                  "unreachable"
+                ]
+              }
             }
           }
         ],
@@ -806,6 +830,419 @@
           }
         ],
         "summary": "Add leads",
+        "tags": [
+          "Leads"
+        ]
+      }
+    },
+    "/v1/campaigns/{cid}/leads/verify": {
+      "post": {
+        "description": "Start email verification for leads of a campaign: pass EXACTLY ONE of `ids` (1-1000 lead ids) or `all: true` (every lead of the campaign without a verdict). Anything else is a 400, including an empty body, `ids: []` and both fields at once.\nThe answer is immediate (202); the run works in the background. Poll `GET /v1/campaigns/{cid}/leads/verification` no sooner than `pollAfterSeconds` and compare its `id` with the one returned here.\n\n**Why verify.** A campaign also emails leads that were never verified (`not_verified`). Only a verdict or a running verification changes that:\n\n| Verification status | Sending |\n|---|---|\n| `valid` | sent |\n| `invalid`, `unknown` | skipped by default |\n| `risky` | sent by default; skipped when the campaign is set to skip risky addresses |\n| `not_verified` | sent as usual |\n| `pending` (being verified) | held until the verdict |\n\n**What a run covers.** The leads that exist when it starts. Leads added while it runs are not part of it and stay `not_verified`. Leads that already have a verdict are not verified again (`unknown` is a final verdict). One run per campaign at a time: a second request gets 409 `verification_already_running` with the id of the run in `details` when it is known. A lead that a run of another campaign is verifying right now is left out of the new run, not refused: with `ids` it is counted in `skipped.inProgress`, and a request whose leads are all taken that way answers 202 with `queued: 0` and `verification: null`.\n\n**Sending while it runs.** In an active campaign a lead that is being verified is held on every step and gets its emails after the verdict. That is a delay, not a loss, with two caveats: the campaign can end before the verdict, and the verdict can be one the campaign skips. Pausing the campaign before adding leads and resuming after the run avoids sending to unverified addresses.\n\n**After the verdicts.** The campaign applies its skip settings at once, to ALL its leads with a skipped verdict (not only the ones in `ids`): leads that were not emailed yet are marked skipped, and scheduled emails are canceled for all of them, including the remaining steps of leads that were already emailed (those keep their lead status).\n\n**The verdict belongs to the person.** A lead linked to its contact (it has a `contactId`) shares its verification status with the same email address in the other campaigns of the workspace: a run here holds that person there too, and the verdict applies there by that campaign's own settings. A lead that is not linked yet keeps a status of its own.\n\n**Credits.** One verification credit per address that gets a `valid`, `invalid` or `risky` verdict; `unknown` and addresses the run could not verify are free. The request only checks that the balance covers the whole selection (402 `plan_limit_exceeded` otherwise, nothing is started - pass fewer `ids`); the credits are reserved when the run starts working. Several runs accepted on the same balance can therefore run out: such a run ends `failed` with `error.code = insufficient_credits` and its leads are `not_verified` again. `all: true` verifies and charges every lead without a verdict, including leads that will get no more emails (replied, finished the sequence) and leads of a completed campaign. The remaining credits are `email_validation` in `GET /v1/usage`.\n\n**Once started, a run is not stopped** by pausing, completing or deleting the campaign: it runs to its end and charges.\n\n**Idempotency.** With an `Idempotency-Key`, a repeat within 24 hours returns the first answer and verifies nothing new. Only the 202 is stored; a 409 or 503 is not.\n\n503 `verification_unavailable` (with `Retry-After`) means nothing was started or charged.\n\nRequires one of the following scopes: `leads:verify`, `leads:all`, `all:all`.",
+        "operationId": "campaignLeads_verify",
+        "parameters": [
+          {
+            "name": "cid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "example": "a7d4e2f1-08b3-4c65-9e7a-1b2c3d4e5f60",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional. A unique key you generate (max 255 chars, such as a UUID) that makes this request safe to retry. Retrying with the same key replays the original response instead of repeating the operation. Reusing a key with a different body returns `422`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "example": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyLeadsApiDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyLeadsApiResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "validation_failed",
+                    "message": "One or more fields are invalid.",
+                    "status": 400,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "details": [
+                      "name should not be empty"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "unauthenticated",
+                    "message": "Missing or invalid API key.",
+                    "status": 401,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "A plan limit was reached - top up or upgrade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "plan_limit_exceeded",
+                    "message": "A plan limit was reached.",
+                    "status": 402,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks a required scope, or the plan does not include API access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authorization_error",
+                    "code": "permission_denied",
+                    "message": "This API key is missing the required scope.",
+                    "status": 403,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "not_found",
+                    "message": "Resource not found.",
+                    "status": 404,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with current state - e.g. a request with the same Idempotency-Key is still being processed, or the operation partially applied.\n\nA verification run of this campaign is in progress.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "examples": {
+                  "verification_already_running": {
+                    "summary": "A verification run of this campaign is in progress",
+                    "value": {
+                      "error": {
+                        "type": "invalid_request_error",
+                        "code": "verification_already_running",
+                        "message": "A verification run is in progress for this campaign. A new one can start when it ends; the latest run of the campaign shows its state.",
+                        "status": 409,
+                        "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                        "details": [
+                          {
+                            "verificationId": "f3b6c1d2-4e5a-4b7c-8d9e-0a1b2c3d4e5f"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "conflict": {
+                    "summary": "The request conflicts with current state - e.g. a request with the same Idempotency-Key is still being processed, or the operation partially applied.",
+                    "value": {
+                      "error": {
+                        "type": "invalid_request_error",
+                        "code": "conflict",
+                        "message": "The request conflicts with an existing resource.",
+                        "status": 409,
+                        "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The Idempotency-Key was already used with a different request body. Use a new key for a new operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "idempotency_key_reused",
+                    "message": "The Idempotency-Key was already used with a different request body. Use a new key for a new operation.",
+                    "status": 422,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded - retry after the interval in the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Retry after the interval in the Retry-After header.",
+                    "status": 429,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "retryAfter": 30
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Email verification is temporarily unavailable: nothing was started or charged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "examples": {
+                  "verification_unavailable": {
+                    "summary": "Email verification is temporarily unavailable",
+                    "value": {
+                      "error": {
+                        "type": "api_error",
+                        "code": "verification_unavailable",
+                        "message": "Email verification is temporarily unavailable. Nothing was started or charged; retry later.",
+                        "status": 503,
+                        "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                        "retryAfter": 30
+                      }
+                    }
+                  },
+                  "upstream_unavailable": {
+                    "summary": "A dependency is temporarily unavailable.",
+                    "value": {
+                      "error": {
+                        "type": "api_error",
+                        "code": "upstream_unavailable",
+                        "message": "A dependency is temporarily unavailable.",
+                        "status": 503,
+                        "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Verify lead emails",
+        "tags": [
+          "Leads"
+        ]
+      }
+    },
+    "/v1/campaigns/{cid}/leads/verification": {
+      "get": {
+        "description": "The latest email verification run of the campaign, from any source (this API, the dashboard, a CSV import), or `verification: null` when there is none.\n\nRead `results`, not only `status`: a run can end `completed` with `results.notVerified > 0` - those addresses could not be verified, their leads are `not_verified` again and are emailed as usual. While the run is at work, `remaining` is the number of addresses without a verdict yet (their leads are `pending` and held from sending) and `pollAfterSeconds` says when to ask again.\n\nA `failed` run carries `error.code`: `insufficient_credits`, `interrupted` or `internal_error`. Verdicts it produced before failing are kept and can be charged; the other leads are `not_verified` again and a new run can be started for them.\n\nRight after a start the run can read `pending` with `total: 0` for a moment, while its leads are being picked: that is a run being prepared, not an empty one.\n\nTo see the verdict of each lead use `GET /v1/campaigns/{cid}/leads?verification=…`.\n\nRequires one of the following scopes: `leads:read`, `leads:all`, `all:read`, `all:all`.",
+        "operationId": "campaignLeads_verification",
+        "parameters": [
+          {
+            "name": "cid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "example": "a7d4e2f1-08b3-4c65-9e7a-1b2c3d4e5f60",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadVerificationApiResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "validation_failed",
+                    "message": "One or more fields are invalid.",
+                    "status": 400,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "details": [
+                      "name should not be empty"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "unauthenticated",
+                    "message": "Missing or invalid API key.",
+                    "status": 401,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks a required scope, or the plan does not include API access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authorization_error",
+                    "code": "permission_denied",
+                    "message": "This API key is missing the required scope.",
+                    "status": 403,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "not_found",
+                    "message": "Resource not found.",
+                    "status": 404,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded - retry after the interval in the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Retry after the interval in the Retry-After header.",
+                    "status": 429,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "retryAfter": 30
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Get the latest verification run",
         "tags": [
           "Leads"
         ]
@@ -10068,6 +10505,751 @@
           "Contacts"
         ]
       }
+    },
+    "/v1/email-verifications": {
+      "post": {
+        "description": "Verify one email address and get the verdict in the same response. Made for one request per row: the answer usually takes a few seconds and at most about 30; set the client timeout to 40 seconds or more. `email` in the answer is the address in lower case.\n\nNothing is added to a campaign or to Contacts: the answer is the result. A campaign’s own leads are verified with `POST /v1/campaigns/{cid}/leads/verify`.\n\n**Credits.** A verdict costs one verification credit of the workspace; `unknown` costs none. `402` means the workspace has no credits left; `503` means the verification could not be done right now: nothing was charged, retry after `Retry-After` seconds.\n\nSend an `Idempotency-Key` to make a retry of the same request safe: once the first request has answered, a retry returns that answer for 24 hours and is not charged again (while it is still at work a retry gets `409`).\n\nRequires the `all:all` scope.",
+        "operationId": "emailVerifications_verify",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional. A unique key you generate (max 255 chars, such as a UUID) that makes this request safe to retry. Retrying with the same key replays the original response instead of repeating the operation. Reusing a key with a different body returns `422`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "example": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyEmailApiDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailVerificationResultApiDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "validation_failed",
+                    "message": "One or more fields are invalid.",
+                    "status": 400,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "details": [
+                      "name should not be empty"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "unauthenticated",
+                    "message": "Missing or invalid API key.",
+                    "status": 401,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "A plan limit was reached - top up or upgrade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "plan_limit_exceeded",
+                    "message": "A plan limit was reached.",
+                    "status": 402,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks a required scope, or the plan does not include API access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authorization_error",
+                    "code": "permission_denied",
+                    "message": "This API key is missing the required scope.",
+                    "status": 403,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with current state - e.g. a request with the same Idempotency-Key is still being processed, or the operation partially applied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "conflict",
+                    "message": "The request conflicts with an existing resource.",
+                    "status": 409,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The Idempotency-Key was already used with a different request body. Use a new key for a new operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "idempotency_key_reused",
+                    "message": "The Idempotency-Key was already used with a different request body. Use a new key for a new operation.",
+                    "status": 422,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded - retry after the interval in the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Retry after the interval in the Retry-After header.",
+                    "status": 429,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "retryAfter": 30
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Email verification is temporarily unavailable: nothing was started or charged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "examples": {
+                  "verification_unavailable": {
+                    "summary": "Email verification is temporarily unavailable",
+                    "value": {
+                      "error": {
+                        "type": "api_error",
+                        "code": "verification_unavailable",
+                        "message": "Email verification is temporarily unavailable. Nothing was started or charged; retry later.",
+                        "status": 503,
+                        "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                        "retryAfter": 30
+                      }
+                    }
+                  },
+                  "upstream_unavailable": {
+                    "summary": "A dependency is temporarily unavailable.",
+                    "value": {
+                      "error": {
+                        "type": "api_error",
+                        "code": "upstream_unavailable",
+                        "message": "A dependency is temporarily unavailable.",
+                        "status": 503,
+                        "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Verify an email address",
+        "tags": [
+          "Email verification"
+        ]
+      }
+    },
+    "/v1/email-verifications/bulk": {
+      "post": {
+        "description": "Start a verification run for up to 1000 addresses. The answer is immediate (202); the run works in the background. Poll `GET /v1/email-verifications/bulk/{id}` no sooner than `pollAfterSeconds`, then read `GET /v1/email-verifications/bulk/{id}/results`.\n\nNothing is added to a campaign or to Contacts: the answer is the result. A campaign’s own leads are verified with `POST /v1/campaigns/{cid}/leads/verify`.\n\nEvery address must be well-formed: one malformed address rejects the whole request (`400`) and no run is started. Addresses are verified in lower case, and `email` in the results is in lower case.\n\n**Credits.** The workspace must have a verification credit for every address of the request, or the run is not started (`402`). Each address that gets a verdict costs one credit; an address that ends `unknown` costs none. Credits are taken when the run begins work: if other runs spent them in between, the run fails with `insufficient_credits`.\n\nRequires the `all:all` scope.",
+        "operationId": "emailVerifications_verifyBulk",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional. A unique key you generate (max 255 chars, such as a UUID) that makes this request safe to retry. Retrying with the same key replays the original response instead of repeating the operation. Reusing a key with a different body returns `422`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "example": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyEmailsBulkApiDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailVerificationRunApiResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "validation_failed",
+                    "message": "One or more fields are invalid.",
+                    "status": 400,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "details": [
+                      "name should not be empty"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "unauthenticated",
+                    "message": "Missing or invalid API key.",
+                    "status": 401,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "A plan limit was reached - top up or upgrade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "plan_limit_exceeded",
+                    "message": "A plan limit was reached.",
+                    "status": 402,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks a required scope, or the plan does not include API access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authorization_error",
+                    "code": "permission_denied",
+                    "message": "This API key is missing the required scope.",
+                    "status": 403,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with current state - e.g. a request with the same Idempotency-Key is still being processed, or the operation partially applied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "conflict",
+                    "message": "The request conflicts with an existing resource.",
+                    "status": 409,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The Idempotency-Key was already used with a different request body. Use a new key for a new operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "idempotency_key_reused",
+                    "message": "The Idempotency-Key was already used with a different request body. Use a new key for a new operation.",
+                    "status": 422,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded - retry after the interval in the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Retry after the interval in the Retry-After header.",
+                    "status": 429,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "retryAfter": 30
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Email verification is temporarily unavailable: nothing was started or charged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "examples": {
+                  "verification_unavailable": {
+                    "summary": "Email verification is temporarily unavailable",
+                    "value": {
+                      "error": {
+                        "type": "api_error",
+                        "code": "verification_unavailable",
+                        "message": "Email verification is temporarily unavailable. Nothing was started or charged; retry later.",
+                        "status": 503,
+                        "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                        "retryAfter": 30
+                      }
+                    }
+                  },
+                  "upstream_unavailable": {
+                    "summary": "A dependency is temporarily unavailable.",
+                    "value": {
+                      "error": {
+                        "type": "api_error",
+                        "code": "upstream_unavailable",
+                        "message": "A dependency is temporarily unavailable.",
+                        "status": 503,
+                        "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Verify email addresses in bulk",
+        "tags": [
+          "Email verification"
+        ]
+      }
+    },
+    "/v1/email-verifications/bulk/{id}": {
+      "get": {
+        "description": "State of a verification run by address: one started with `POST /v1/email-verifications/bulk`, or in the dashboard (`source`).\n\nRead `results`, not only `status`: a run can end `completed` with `results.notVerified > 0` - those addresses could not be verified and were not charged. While the run is at work, `remaining` is the number of addresses without a verdict yet and `pollAfterSeconds` says when to ask again.\n\nA `failed` run carries `error.code`: `insufficient_credits`, `interrupted` or `internal_error`. Verdicts it produced before failing are kept and can be charged.\n\nRequires the `all:all` scope.",
+        "operationId": "emailVerifications_getRun",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "example": "f3b6c1d2-4e5a-4b7c-8d9e-0a1b2c3d4e5f",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailVerificationRunApiResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "validation_failed",
+                    "message": "One or more fields are invalid.",
+                    "status": 400,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "details": [
+                      "name should not be empty"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "unauthenticated",
+                    "message": "Missing or invalid API key.",
+                    "status": 401,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks a required scope, or the plan does not include API access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authorization_error",
+                    "code": "permission_denied",
+                    "message": "This API key is missing the required scope.",
+                    "status": 403,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "not_found",
+                    "message": "Resource not found.",
+                    "status": 404,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded - retry after the interval in the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Retry after the interval in the Retry-After header.",
+                    "status": 429,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "retryAfter": 30
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Get a verification run",
+        "tags": [
+          "Email verification"
+        ]
+      }
+    },
+    "/v1/email-verifications/bulk/{id}/results": {
+      "get": {
+        "description": "The verdicts of a verification run, one per address, `unknown` ones included. Addresses that got no verdict at all (`results.notVerified` of the run) are not listed.\n\nResults appear while the run is at work, in no particular order: read the full list once the run has ended.\n\nRequires the `all:all` scope.",
+        "operationId": "emailVerifications_listResults",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "example": "f3b6c1d2-4e5a-4b7c-8d9e-0a1b2c3d4e5f",
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "Opaque cursor from a previous response’s `meta.nextCursor`. Omit for the first page.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100,
+              "example": 100,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailVerificationResultsApiResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "validation_failed",
+                    "message": "One or more fields are invalid.",
+                    "status": 400,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "details": [
+                      "name should not be empty"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "unauthenticated",
+                    "message": "Missing or invalid API key.",
+                    "status": 401,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks a required scope, or the plan does not include API access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authorization_error",
+                    "code": "permission_denied",
+                    "message": "This API key is missing the required scope.",
+                    "status": 403,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "not_found",
+                    "message": "Resource not found.",
+                    "status": 404,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded - retry after the interval in the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Retry after the interval in the Retry-After header.",
+                    "status": 429,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "retryAfter": 30
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "List the results of a verification run",
+        "tags": [
+          "Email verification"
+        ]
+      }
     }
   },
   "info": {
@@ -10096,6 +11278,10 @@
     {
       "name": "Contacts",
       "description": "The people of the workspace, one per email across all campaigns: list, upsert, update and delete."
+    },
+    {
+      "name": "Email verification",
+      "description": "Verify email addresses from your own lists - one per request or in bulk, with no campaign."
     },
     {
       "name": "Workspace",
@@ -10155,18 +11341,26 @@
             "description": "Correlation id - quote it in support requests."
           },
           "details": {
-            "description": "Field-level validation messages (present on validation errors).",
-            "example": [
-              "name should not be empty"
-            ],
             "type": "array",
             "items": {
-              "type": "string"
-            }
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              ]
+            },
+            "description": "More about the error. Validation errors: field-level messages (strings). Domain errors: objects, e.g. `{ limitType, limit, used, remaining }` on `plan_limit_exceeded`, `{ verificationId }` on `verification_already_running`.",
+            "example": [
+              "name should not be empty"
+            ]
           },
           "retryAfter": {
             "type": "number",
-            "description": "Seconds to wait before retrying (present on 429 responses).",
+            "description": "Seconds to wait before retrying (present on 429 and 503 responses, and on conflicts worth retrying).",
             "example": 30
           }
         },
@@ -10345,7 +11539,8 @@
           "status": {
             "type": "string",
             "nullable": true,
-            "example": "valid"
+            "example": "valid",
+            "description": "`not_verified`, `pending` (being verified now), `valid`, `invalid`, `risky`, `unknown`, or `unreachable` - a verdict of older checks. Run results count it as `risky`, but the campaign setting that skips risky addresses does not apply to it: such a lead is emailed."
           },
           "subStatus": {
             "type": "string",
@@ -10819,6 +12014,316 @@
         "required": [
           "summary",
           "leads"
+        ]
+      },
+      "VerifyLeadsApiDto": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "Lead ids of this campaign to verify. Mutually exclusive with `all`.",
+            "example": [
+              "c9e5b1a3-7f24-4d80-a6b9-2e4f8c0d1a37",
+              "d1a8f4c6-2b93-4e70-8c15-9f0e3a7d6b52"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "all": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Pass `true` to verify every lead of the campaign that has no verdict yet. Mutually exclusive with `ids`.",
+            "example": true
+          }
+        }
+      },
+      "VerifyLeadsSkippedApiDto": {
+        "type": "object",
+        "properties": {
+          "alreadyVerified": {
+            "type": "number",
+            "example": 15,
+            "description": "Already has a verdict (`valid`, `invalid`, `risky`, `unknown`, or `unreachable` of older checks). `unknown` is final: it is not verified again."
+          },
+          "inProgress": {
+            "type": "number",
+            "example": 0,
+            "description": "Not taken by this run: is being verified right now by a run of another campaign the same person is in, or was changed by another request at the same moment."
+          },
+          "notFound": {
+            "type": "number",
+            "example": 3,
+            "description": "No such lead in this campaign (wrong id, another campaign, or deleted)."
+          },
+          "emptyEmail": {
+            "type": "number",
+            "example": 0,
+            "description": "The lead has no email address; it is marked `invalid` without a charge."
+          }
+        },
+        "required": [
+          "alreadyVerified",
+          "inProgress",
+          "notFound",
+          "emptyEmail"
+        ]
+      },
+      "StartedLeadVerificationApiDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "f3b6c1d2-4e5a-4b7c-8d9e-0a1b2c3d4e5f"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "processing"
+            ],
+            "example": "processing"
+          },
+          "total": {
+            "type": "number",
+            "example": 742,
+            "description": "Unique email addresses in the run."
+          },
+          "processed": {
+            "type": "number",
+            "example": 0
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "total",
+          "processed"
+        ]
+      },
+      "VerifyLeadsApiResponseDto": {
+        "type": "object",
+        "properties": {
+          "queued": {
+            "type": "number",
+            "example": 742,
+            "description": "Unique email addresses queued for verification (not leads: two leads with one address are verified once)."
+          },
+          "requested": {
+            "type": "number",
+            "nullable": true,
+            "example": 760,
+            "description": "Distinct lead ids in the request; `null` for `all: true`."
+          },
+          "skipped": {
+            "nullable": true,
+            "description": "What happened to the requested leads that were not queued; `null` for `all: true`.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VerifyLeadsSkippedApiDto"
+              }
+            ]
+          },
+          "verification": {
+            "nullable": true,
+            "description": "The started run; `null` when no run was started: every selected lead already has a verdict or is being verified by a run of another campaign.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StartedLeadVerificationApiDto"
+              }
+            ]
+          },
+          "pollAfterSeconds": {
+            "type": "number",
+            "nullable": true,
+            "example": 15,
+            "description": "When to ask `GET …/leads/verification` for the first time; `null` when nothing was queued."
+          }
+        },
+        "required": [
+          "queued",
+          "requested",
+          "skipped",
+          "verification",
+          "pollAfterSeconds"
+        ]
+      },
+      "LeadVerificationResultsApiDto": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "number",
+            "example": 650
+          },
+          "invalid": {
+            "type": "number",
+            "example": 40
+          },
+          "risky": {
+            "type": "number",
+            "example": 22
+          },
+          "unknown": {
+            "type": "number",
+            "example": 10
+          },
+          "notVerified": {
+            "type": "number",
+            "nullable": true,
+            "example": 20,
+            "description": "Only for a run that has ended: addresses the run could not verify (for a campaign run their leads are `not_verified` again and are emailed as usual). `null` while the run is at work (see `remaining`)."
+          }
+        },
+        "required": [
+          "valid",
+          "invalid",
+          "risky",
+          "unknown",
+          "notVerified"
+        ]
+      },
+      "LeadVerificationErrorApiDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "insufficient_credits",
+              "interrupted",
+              "internal_error"
+            ],
+            "description": "`insufficient_credits` - the workspace did not have enough verification credits for the run; `interrupted` - the run stopped before it finished; `internal_error` - an error on our side. In every case the addresses without a verdict are not verified (leads of a campaign run are `not_verified` again) and a new run can be started."
+          },
+          "message": {
+            "type": "string",
+            "example": "The run stopped before it finished. Start a new run for what was not verified."
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "LeadVerificationApiDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "f3b6c1d2-4e5a-4b7c-8d9e-0a1b2c3d4e5f"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "processing",
+              "completed",
+              "failed"
+            ],
+            "example": "completed"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "api",
+              "dashboard",
+              "import",
+              null
+            ],
+            "nullable": true,
+            "example": "api",
+            "description": "Who started the run: this API (or MCP), the dashboard, or a CSV import (a run by address is `api` or `dashboard`). `null` for campaign runs started before this field existed."
+          },
+          "total": {
+            "type": "number",
+            "example": 742,
+            "description": "Unique email addresses in the run."
+          },
+          "processed": {
+            "type": "number",
+            "example": 742
+          },
+          "results": {
+            "description": "Verdicts the run produced so far. Read these, not `status`: a `completed` run can still have `notVerified > 0`.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LeadVerificationResultsApiDto"
+              }
+            ]
+          },
+          "remaining": {
+            "type": "number",
+            "nullable": true,
+            "example": null,
+            "description": "While the run is at work: addresses without a verdict yet. `null` once it has ended."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "error": {
+            "nullable": true,
+            "description": "Set for a `failed` run.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LeadVerificationErrorApiDto"
+              }
+            ]
+          },
+          "pollAfterSeconds": {
+            "type": "number",
+            "nullable": true,
+            "example": null,
+            "description": "When to ask again while the run is at work; `null` once it has ended."
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "source",
+          "total",
+          "processed",
+          "results",
+          "remaining",
+          "createdAt",
+          "updatedAt",
+          "completedAt",
+          "error",
+          "pollAfterSeconds"
+        ]
+      },
+      "LeadVerificationApiResponseDto": {
+        "type": "object",
+        "properties": {
+          "verification": {
+            "nullable": true,
+            "description": "The latest verification run of the campaign; `null` when there is none.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LeadVerificationApiDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "verification"
         ]
       },
       "UpdateLeadApiDto": {
@@ -17008,6 +18513,163 @@
         },
         "required": [
           "deleted"
+        ]
+      },
+      "VerifyEmailApiDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "jane@acme.com",
+            "maxLength": 320
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "EmailVerificationResultApiDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "jane@acme.com",
+            "description": "The address that was verified, trimmed and in lower case: match it to your own data without regard to letter case."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid",
+              "risky",
+              "unknown"
+            ],
+            "example": "valid",
+            "description": "`valid` - the mailbox accepts mail (`subStatus`: `email_ok`, or `is_role` for a shared address such as `info@`). `invalid` - it does not exist or cannot receive mail (`failed_syntax_check`, `failed_mx_check`, `failed_no_mailbox`, `failed_disabled_mailbox`). `risky` - the address cannot be confirmed (`accept_all`, `is_disposable`, `full_inbox`, `failed_greylisted`, or `failed_smtp_check` when the mail server refused or dropped the check). `unknown` - the mail server answered with something that cannot be read as yes or no (`failed_smtp_check`); not charged."
+          },
+          "subStatus": {
+            "type": "string",
+            "nullable": true,
+            "example": "email_ok",
+            "description": "The reason behind the verdict (see `status` for which reason belongs to which verdict). `failed_smtp_check` is the one reason found under two verdicts, `risky` and `unknown`: read it together with `status`. New values may be added."
+          },
+          "acceptAll": {
+            "type": "boolean",
+            "nullable": true,
+            "example": false,
+            "description": "`true` when the domain is known to accept mail for any address. `false` or `null` does not rule it out: the question is not always settled (a deferred or unreadable answer)."
+          },
+          "role": {
+            "type": "boolean",
+            "nullable": true,
+            "example": false,
+            "description": "A shared address such as `info@` or `support@`. Filter on this field to drop them: their `status` depends on the mailbox and the domain like for any other address."
+          },
+          "disposable": {
+            "type": "boolean",
+            "nullable": true,
+            "example": false,
+            "description": "A temporary-mail provider."
+          },
+          "freeProvider": {
+            "type": "boolean",
+            "nullable": true,
+            "example": false,
+            "description": "A free mail provider such as Gmail."
+          },
+          "hasMxRecord": {
+            "type": "boolean",
+            "nullable": true,
+            "example": true,
+            "description": "The domain publishes an MX record. `false` does not mean it cannot receive mail: a domain without one is still checked at its own host."
+          },
+          "suggestion": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "A likely correction for a mistyped domain: the domain only (`gmail.com`), not a full address."
+          }
+        },
+        "required": [
+          "email",
+          "status",
+          "subStatus",
+          "acceptAll",
+          "role",
+          "disposable",
+          "freeProvider",
+          "hasMxRecord",
+          "suggestion"
+        ]
+      },
+      "VerifyEmailsBulkApiDto": {
+        "type": "object",
+        "properties": {
+          "emails": {
+            "minItems": 1,
+            "maxItems": 1000,
+            "example": [
+              "jane@acme.com",
+              "tom@globex.com"
+            ],
+            "description": "Addresses to verify. Repeated addresses are verified once, whatever their letter case.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "emails"
+        ]
+      },
+      "EmailVerificationRunApiResponseDto": {
+        "type": "object",
+        "properties": {
+          "verification": {
+            "$ref": "#/components/schemas/LeadVerificationApiDto"
+          }
+        },
+        "required": [
+          "verification"
+        ]
+      },
+      "EmailVerificationResultsMetaApiDto": {
+        "type": "object",
+        "properties": {
+          "hasMore": {
+            "type": "boolean",
+            "example": false,
+            "description": "Whether more results are available after this page."
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Pass as `?cursor=` to fetch the next page; null when `hasMore` is false."
+          }
+        },
+        "required": [
+          "hasMore",
+          "nextCursor"
+        ]
+      },
+      "EmailVerificationResultsApiResponseDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmailVerificationResultApiDto"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/EmailVerificationResultsMetaApiDto"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
         ]
       }
     }
