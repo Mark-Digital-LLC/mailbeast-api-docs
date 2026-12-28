@@ -34,6 +34,7 @@ behind them.
 | `accounts:read` / `accounts:write` | Read / connect &amp; update sending mailboxes |
 | `metrics:read` | Read campaign &amp; workspace analytics |
 | `leadfinder:read` | Read Lead Finder searches |
+| `webhooks:read` / `webhooks:write` | Read webhooks and sample events / create and delete webhooks. Both show leads and the text of their replies without `leads:read` or `emails:read`, so give them only to a key you trust with that |
 | `usage:read` | Read plan usage, subscription &amp; workspace identity |
 | `apikeys:manage` | Create / list / delete API keys |
 
@@ -46,7 +47,7 @@ granular scope and needs `all:all`.
 
 | Wildcard | Covers |
 | --- | --- |
-| `campaigns:all` / `leads:all` / `contacts:all` / `emails:all` / `accounts:all` | Every action within that one domain |
+| `campaigns:all` / `leads:all` / `contacts:all` / `emails:all` / `accounts:all` / `webhooks:all` | Every action within that one domain |
 | `all:read` | Every read-only scope, across all domains |
 | `all:all` | Everything - **except** `apikeys:manage` |
 
@@ -97,3 +98,9 @@ For bulk lead loads, batch and space your calls rather than firing them all at o
 Create your first key in the dashboard ([**Settings → API**](https://app.mailbeast.ai/settings/api)), where the full
 secret is shown **once**. After that you can rotate keys programmatically with
 the [API Keys endpoints](/api-reference/api-keys/list-api-keys) using a key that has `apikeys:manage`.
+
+<Warning>
+[Webhooks](/webhooks) belong to the key that created them and are deleted with it. When you rotate a key, create them
+again with the new key before you delete the old one. The key Zapier uses is the exception: a workspace has one Zapier
+connection at a time, so first click **Disconnect** under **Integrations → Zapier**, then connect with a new key.
+</Warning>

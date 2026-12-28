@@ -110,7 +110,7 @@ curl "https://api.mailbeast.ai/v1/contacts?limit=50&domain=northwind.io" \
 }
 ```
 
-Filter by `search` (email, name or company), `status`, `campaignId` or `domain`. `limit` defaults
+Filter by `search` (email, name or company), `email` (exactly this address), `status`, `campaignId` or `domain`. `limit` defaults
 to 50 (max 100). Keep requesting with `?cursor=meta.nextCursor` until `meta.hasMore` is `false`.
 
 | Field | Meaning |
@@ -165,5 +165,5 @@ the delete finishes.
 ## Webhooks
 
 Webhook events about a lead carry `lead.contactId` next to `lead.id`, so the same person reaches
-you with the same id from every campaign. While a lead is not linked to its person yet (the first
-minutes after Contacts reached your workspace), the event has no `lead.contactId`.
+you with the same id from every campaign. It is `null` when the lead was removed before the event
+reached you, or is not linked to a contact yet.

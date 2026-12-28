@@ -250,8 +250,8 @@ curl -X POST https://api.mailbeast.ai/v1/subsequences/{id}/leads \
 
 Pass `leadIds` (ids of the **campaign's** leads, from
 `GET /v1/campaigns/{id}/leads`) or `emails`, not both. `start` is `{ "mode": "now" }` (the default),
-`{ "mode": "delay", "days": N }` or `{ "mode": "date", "date": "YYYY-MM-DD" }` - it
-overrides the subsequence's own `settings.start` for these leads.
+`{ "mode": "subsequence" }` (as the subsequence's own `settings.start` says),
+`{ "mode": "delay", "days": N }` or `{ "mode": "date", "date": "YYYY-MM-DD" }`.
 
 Moving works whether the subsequence is on or off: into one that is paused or was never
 turned on, the leads wait and start when you `/enable` (or `/resume`) it. Each lead's

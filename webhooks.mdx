@@ -1,0 +1,141 @@
+---
+title: Webhooks
+description: Get a POST the moment something happens - a reply, a new lead status, an open, a click, a bounce.
+---
+
+A webhook sends events of your workspace to a URL of yours. Create one per receiver, choose the
+events, and narrow it down to one campaign or to certain lead statuses.
+
+<Tip>
+Building automations without code? Use MailBeast in [Zapier](https://app.mailbeast.ai/integrations/zapier):
+it creates and deletes these webhooks for you.
+</Tip>
+
+## Create a webhook
+
+```bash
+curl -X POST https://api.mailbeast.ai/v1/webhooks \
+  -H "Authorization: Bearer $MAILBEAST_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "https://example.com/hooks/mailbeast?token=a-long-random-value",
+    "events": ["lead_replied"],
+    "leadStatuses": ["lead_replied_interested", "lead_replied_meeting_request"]
+  }'
+```
+
+| Field | |
+| --- | --- |
+| `url` | `https` with a public host name |
+| `events` | One or more of the events below |
+| `campaignId` | Only this campaign and its subsequences. Without it: every campaign of the workspace |
+| `leadStatuses` | For `lead_replied` and `lead_status_changed`: only these statuses |
+| `includeRepeatReplies` | For `lead_replied`: also the later replies of a lead, not only the first. Default `false` |
+
+It needs the `webhooks:write` scope. Events carry the details of leads and the text of their replies, so give the
+`webhooks` scopes only to a key you trust with that. A webhook belongs to the API key that created it: when the key is
+deleted or expires, its events stop.
+
+The same request sent again returns the webhook you already have. A workspace can have 200 webhooks; the next one is
+refused with `409`.
+
+## Events
+
+| Event | When |
+| --- | --- |
+| `lead_replied` | A lead replied, and the reply has its category. Out-of-office messages and bounces are not sent. The first real reply after an out-of-office message is sent without a category of its own: `lead.status` is the current status of the lead |
+| `lead_status_changed` | A lead got a new status: from the category of a reply, by hand, from an integration, the unsubscribe link or a bounce |
+| `email_sent` | A campaign email was sent |
+| `email_opened` | A lead opened a campaign email |
+| `email_clicked` | A lead clicked a tracked link |
+| `email_bounced` | A campaign email bounced |
+| `unsubscribed` | A lead unsubscribed by the link or by a reply, or was marked as unsubscribed |
+| `campaign_completed` | A campaign finished: every lead got every step, or its end date came |
+| `lead_entered_subsequence` | A lead entered a [subsequence](/subsequences) |
+
+## What you receive
+
+One `POST` with a JSON body per event. Every event has the same fields; the ones that do not apply are `null`.
+
+```json
+{
+  "id": "a5d4c3b2-1f0e-4d9c-8b7a-6f5e4d3c2b1a",
+  "event": "lead_replied",
+  "occurredAt": "2026-12-27T10:15:00.000Z",
+  "campaign": {
+    "id": "7d9f2b1c-4e6a-4c83-9b15-8a2f0e6d4c71",
+    "name": "Q4 outreach",
+    "url": "https://app.mailbeast.ai/campaigns/7d9f2b1c-4e6a-4c83-9b15-8a2f0e6d4c71/insights"
+  },
+  "subsequence": null,
+  "lead": {
+    "id": "c9e5b1a3-7f24-4d80-a6b9-2e4f8c0d1a37",
+    "contactId": "019a7c3e-5b21-7d40-9e1f-2a3b4c5d6e7f",
+    "email": "jane@acme.com",
+    "firstName": "Jane",
+    "lastName": "Doe",
+    "companyName": "Acme Inc",
+    "jobTitle": "VP Sales",
+    "website": "https://acme.com",
+    "linkedinProfile": null,
+    "location": "New York, US",
+    "tags": ["vip"],
+    "customFields": { "industry": "SaaS" },
+    "status": "lead_replied_interested",
+    "previousStatus": null
+  },
+  "reply": {
+    "emailId": "a5d4c3b2-1f0e-4d9c-8b7a-6f5e4d3c2b1a",
+    "threadId": "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
+    "subject": "Re: Quick question",
+    "text": "Sounds good, can we talk on Thursday?",
+    "preview": "Sounds good, can we talk on Thursday?",
+    "from": "jane@acme.com",
+    "mailbox": { "id": "2b3c4d5e-6f70-4182-93a4-b5c6d7e8f901", "email": "tom@yourcompany.com" },
+    "isFirstReply": true,
+    "url": "https://app.mailbeast.ai/inbox-hub/inbox/9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d"
+  },
+  "emailSubject": null,
+  "link": null,
+  "reason": null,
+  "metrics": null
+}
+```
+
+- `reply.text` is what the lead wrote, without the quoted conversation. Answer it with
+  `POST /v1/emails/{id}/reply` and `reply.emailId`; an automatic answer should send `skipUnsubscribed: true`.
+- A lead inside a subsequence keeps the ids of its campaign and its lead there; `subsequence` names the subsequence.
+- `emailSubject` comes with `email_sent`, `link` with `email_clicked`, `reason` with `email_bounced`,
+  `metrics` with `campaign_completed`.
+
+### Sample events
+
+`GET /v1/webhooks/samples?event=lead_replied` returns up to three events built from the latest data of your
+workspace, in exactly this shape, so you can map the fields before the first event arrives.
+
+## Delivery
+
+Answer with any `2xx` within 10 seconds, and do slow work afterwards.
+
+| Your answer | What happens |
+| --- | --- |
+| `2xx` | Delivered |
+| Timeout, `408`, `425`, `429`, `5xx` | Retried 7 more times, over about 20 minutes |
+| `410` | The webhook is deleted |
+| Anything else, a redirect included | Not retried |
+
+- **Events can repeat and come out of order.** Keep the `id` with the `event` you have handled and skip a pair you
+  have seen. Use `occurredAt` for the order.
+- **`GET /v1/webhooks/{id}` shows how it is going:** `status` is `active`, `failing` (the last attempt did
+  not succeed, see `lastError`) or `disabled`.
+  A webhook is disabled when its URL has accepted nothing for more than 3 days, with failures in at least 10 different
+  hours. Delete it and create it again.
+- **A slow URL loses events.** Up to 10,000 events wait for one webhook and 20,000 for all webhooks of a workspace, for
+  a day at most. What does not fit is dropped, and the webhook is `failing` for the next 24 hours.
+- **Webhooks notify, they are not a ledger.** Opens, clicks, bounces and sent emails can be missed during an outage on
+  our side. For exact numbers read [analytics](/analytics).
+
+## Keep the URL secret
+
+Requests are not signed. Put a long random value in the URL, as in the example, and refuse requests without it.
+MailBeast never shows the full URL again: the API returns only its host.

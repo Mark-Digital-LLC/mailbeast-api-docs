@@ -148,6 +148,12 @@ curl -X POST https://api.mailbeast.ai/v1/emails/{id}/reply \
 }
 ```
 
+A lead who unsubscribed can still be answered: they wrote to you, and a person
+decides what to say. If nobody reads the reply before it goes out – an automation or an
+AI agent – send `"skipUnsubscribed": true`. A person who unsubscribed from the campaign or is on
+your workspace blocklist then gets no email, and the request fails with
+`409 recipient_unsubscribed`.
+
 `POST /v1/emails/{id}/forward` sends the message on to recipients you choose,
 with the original quoted below your note. It also goes out from the mailbox that
 owns the conversation.

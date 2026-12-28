@@ -43,9 +43,13 @@ curl -X POST https://api.mailbeast.ai/v1/campaigns/{cid}/leads \
 {
   "summary": { "submitted": 2, "created": 2, "duplicates": 0, "invalid": 0, "inOtherCampaigns": 0, "overStorageLimit": 0,
                "existingContacts": { "updated": 0, "unchanged": 0, "skipped": 0 } },
-  "leads": [ { "id": "…", "email": "jane@acme.com", "status": "not_contacted", "…": "…" } ]
+  "leads": [ { "id": "…", "email": "jane@acme.com", "status": "not_contacted", "…": "…" } ],
+  "campaignStatus": "active"
 }
 ```
+
+Look at `campaignStatus`: an `active` campaign starts emailing the new leads right away, a `completed` one sends them
+nothing (see [campaigns that keep receiving leads](/campaigns#campaigns-that-keep-receiving-leads)).
 
 A lead takes up to 50 tags of up to 64 characters each. Tags belong to the person: the same tags
 show on their [contact](/contacts).
@@ -96,7 +100,7 @@ curl "https://api.mailbeast.ai/v1/campaigns/{cid}/leads?limit=50&cursor=eyJ0cyI6
 }
 ```
 
-Filter by `status`, `tags`, `search` (email / name / company), `engagement`, or
+Filter by `status`, `tags`, `search` (email / name / company), `email` (exactly this address), `engagement`, or
 [`verification`](#verify-lead-emails). Keep requesting
 with `?cursor=meta.nextCursor` until `meta.hasMore` is `false` (then `nextCursor`
 is `null`). `limit` defaults to 50 (max 250).
@@ -161,7 +165,8 @@ pipeline, and is only allowed while the lead has not been contacted.
 A lead's details belong to the person and show in every campaign they are in.
 `customFields` sets **this campaign's** custom fields: a field of the campaign
 that you leave out, or send as `null`, is cleared. Fields from the person's
-other campaigns are kept.
+other campaigns are kept. To change only the fields you send, add
+`"customFieldsMode": "merge"`.
 </Note>
 
 ## Bulk mutate

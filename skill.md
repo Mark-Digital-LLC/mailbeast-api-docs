@@ -110,7 +110,14 @@ discovery. Docs: https://developer.mailbeast.ai (full page list: `/llms.txt`).
   every campaign (`409 contact_sending_now` + `Retry-After` while an email is going
   out; `409 contact_delete_conflict` may come after some campaigns were left, a retry
   finishes it). A body over 1 MB fails with `413 request_too_large` (split it).
-  Webhooks carry `lead.contactId` (absent while a lead is not linked yet).
+- **Webhooks**: `POST /v1/webhooks` with `url` (https) and `events` (`lead_replied`,
+  `lead_status_changed`, `email_sent`, `email_opened`, `email_clicked`, `email_bounced`,
+  `unsubscribed`, `campaign_completed`, `lead_entered_subsequence`), optional `campaignId`,
+  `leadStatuses`, `includeRepeatReplies`; `GET /v1/webhooks`, `GET|DELETE /v1/webhooks/{id}`.
+  `GET /v1/webhooks/samples?event=…` shows the body on the workspace's own data. Answer `2xx`
+  within 10 seconds; an event can repeat, dedupe by `id` + `event`; `410` deletes the webhook.
+  A webhook is deleted together with the API key that created it. Up to 200 per workspace.
+  Scopes `webhooks:read` / `webhooks:write`: both expose leads and the text of their replies.
 - **Subsequences** (follow-up flows of a campaign that start on a lead status, reply,
   open, click or a finished sequence): `GET|POST /v1/campaigns/{id}/subsequences`,
   `GET|PATCH|DELETE /v1/subsequences/{id}`, `/enable` / `/pause` / `/resume`, and
@@ -133,14 +140,17 @@ discovery. Docs: https://developer.mailbeast.ai (full page list: `/llms.txt`).
   `lead_replied_wrong_person`, `lead_replied_not_interested`,
   `lead_replied_unsubscribed`, `lead_replied_uncategorized`, `lead_converted`,
   `lead_lost`, `blacklisted`. Delivery statuses (`email_sent`, `scheduled`, …) are
-  set by the platform.
+  set by the platform. `lead_replied_unsubscribed` stops this campaign for the person,
+  `blacklisted` stops every campaign.
 - **Mailboxes**: prefer OAuth for Google Workspace / Microsoft 365
   (`POST /v1/accounts/oauth/{google|microsoft}/init` returns a URL the user opens,
   then poll `.../status?state=`). SMTP/IMAP passwords are never returned.
   `failed` / `revoked` mailboxes do not send - `statusMessage` says why;
   `POST /v1/accounts/{id}/resume` re-tests a failed one.
 - **Emails**: `GET /v1/emails` has no bodies; `GET /v1/emails/{id}` does. Replies and
-  forwards go out from the mailbox that owns the conversation.
+  forwards go out from the mailbox that owns the conversation. An automatic reply
+  should send `skipUnsubscribed: true`: a person who unsubscribed gets nothing
+  (`409 recipient_unsubscribed`).
 - **Pagination**: lists return `meta.nextCursor`; pass it back as `cursor`.
 - **Retries**: send an `Idempotency-Key` header on writes. A retry with the same key
   and body within 24h returns the original response (`X-Idempotency-Replayed: true`)

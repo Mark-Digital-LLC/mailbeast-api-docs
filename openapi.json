@@ -417,6 +417,16 @@
             }
           },
           {
+            "name": "email",
+            "required": false,
+            "in": "query",
+            "description": "Only the lead with exactly this email (case-insensitive).",
+            "schema": {
+              "example": "jane@acme.com",
+              "type": "string"
+            }
+          },
+          {
             "name": "status",
             "required": false,
             "in": "query",
@@ -6656,19 +6666,36 @@
             }
           },
           "409": {
-            "description": "The request conflicts with current state - e.g. a request with the same Idempotency-Key is still being processed, or the operation partially applied.",
+            "description": "The request conflicts with current state - e.g. a request with the same Idempotency-Key is still being processed, or the operation partially applied.\n\nWith `skipUnsubscribed`: the person unsubscribed or is on the blocklist. Nothing was sent.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorDto"
                 },
-                "example": {
-                  "error": {
-                    "type": "invalid_request_error",
-                    "code": "conflict",
-                    "message": "The request conflicts with an existing resource.",
-                    "status": 409,
-                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                "examples": {
+                  "recipient_unsubscribed": {
+                    "summary": "The person unsubscribed or is on the blocklist",
+                    "value": {
+                      "error": {
+                        "type": "invalid_request_error",
+                        "code": "recipient_unsubscribed",
+                        "message": "This person unsubscribed or is on the blocklist, so the reply was not sent.",
+                        "status": 409,
+                        "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                      }
+                    }
+                  },
+                  "conflict": {
+                    "summary": "The request conflicts with current state - e.g. a request with the same Idempotency-Key is still being processed, or the operation partially applied.",
+                    "value": {
+                      "error": {
+                        "type": "invalid_request_error",
+                        "code": "conflict",
+                        "message": "The request conflicts with an existing resource.",
+                        "status": 409,
+                        "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                      }
+                    }
                   }
                 }
               }
@@ -9653,6 +9680,16 @@
             }
           },
           {
+            "name": "email",
+            "required": false,
+            "in": "query",
+            "description": "Only the person with exactly this email (case-insensitive).",
+            "schema": {
+              "example": "jane@acme.com",
+              "type": "string"
+            }
+          },
+          {
             "name": "status",
             "required": false,
             "in": "query",
@@ -11250,6 +11287,784 @@
           "Email verification"
         ]
       }
+    },
+    "/v1/webhooks": {
+      "get": {
+        "description": "Every webhook of the workspace and how its deliveries are doing.\n\nRequires one of the following scopes: `webhooks:read`, `webhooks:all`, `all:read`, `all:all`.",
+        "operationId": "webhooks_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookListApiResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "unauthenticated",
+                    "message": "Missing or invalid API key.",
+                    "status": 401,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks a required scope, or the plan does not include API access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authorization_error",
+                    "code": "permission_denied",
+                    "message": "This API key is missing the required scope.",
+                    "status": 403,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded - retry after the interval in the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Retry after the interval in the Retry-After header.",
+                    "status": 429,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "retryAfter": 30
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "List webhooks",
+        "tags": [
+          "Webhooks"
+        ]
+      },
+      "post": {
+        "description": "Subscribe a URL to events of the workspace. Each event is a `POST` whose body is one `WebhookEventApiDto` - see it with `GET /v1/webhooks/samples`. Answer `2xx` within 10 seconds. A timeout, `408`, `425`, `429` or `5xx` is retried for about 20 minutes; `410` deletes the webhook. The webhook belongs to the API key that created it: deleting the key deletes it. The same request again returns the webhook that already exists. A workspace can have 200 webhooks.\n\nRequires one of the following scopes: `webhooks:write`, `webhooks:all`, `all:all`.",
+        "operationId": "webhooks_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional. A unique key you generate (max 255 chars, such as a UUID) that makes this request safe to retry. Retrying with the same key replays the original response instead of repeating the operation. Reusing a key with a different body returns `422`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "example": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWebhookApiDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookApiDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "validation_failed",
+                    "message": "One or more fields are invalid.",
+                    "status": 400,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "details": [
+                      "name should not be empty"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "unauthenticated",
+                    "message": "Missing or invalid API key.",
+                    "status": 401,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks a required scope, or the plan does not include API access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authorization_error",
+                    "code": "permission_denied",
+                    "message": "This API key is missing the required scope.",
+                    "status": 403,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "not_found",
+                    "message": "Resource not found.",
+                    "status": 404,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with current state - e.g. a request with the same Idempotency-Key is still being processed, or the operation partially applied.\n\nThe request conflicts with current state - e.g. a request with the same Idempotency-Key is still being processed, or the operation partially applied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "conflict",
+                    "message": "The request conflicts with an existing resource.",
+                    "status": 409,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The Idempotency-Key was already used with a different request body. Use a new key for a new operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "idempotency_key_reused",
+                    "message": "The Idempotency-Key was already used with a different request body. Use a new key for a new operation.",
+                    "status": 422,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded - retry after the interval in the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Retry after the interval in the Retry-After header.",
+                    "status": 429,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "retryAfter": 30
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Create a webhook",
+        "tags": [
+          "Webhooks"
+        ]
+      }
+    },
+    "/v1/webhooks/samples": {
+      "get": {
+        "description": "Up to three events built from the latest data of the workspace, in exactly the shape a webhook delivers - to map fields before the first event arrives. Empty when nothing like that has happened yet. `previousStatus` is always null here.\n\nRequires one of the following scopes: `webhooks:read`, `webhooks:all`, `all:read`, `all:all`.",
+        "operationId": "webhooks_listSamples",
+        "parameters": [
+          {
+            "name": "event",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "lead_replied",
+              "type": "string",
+              "enum": [
+                "lead_replied",
+                "lead_status_changed",
+                "email_sent",
+                "email_opened",
+                "email_clicked",
+                "email_bounced",
+                "unsubscribed",
+                "campaign_completed",
+                "lead_entered_subsequence"
+              ]
+            }
+          },
+          {
+            "name": "campaignId",
+            "required": false,
+            "in": "query",
+            "description": "Only this campaign.",
+            "schema": {
+              "format": "uuid",
+              "example": "7d9f2b1c-4e6a-4c83-9b15-8a2f0e6d4c71",
+              "type": "string"
+            }
+          },
+          {
+            "name": "leadStatuses",
+            "required": false,
+            "in": "query",
+            "description": "Only leads with one of these statuses. Applies to `lead_replied` (the status the reply got) and `lead_status_changed` (the new status); other events ignore it. Omit for any status. Repeat the parameter or separate values with commas.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "lead_replied_interested",
+                  "lead_replied_meeting_request",
+                  "lead_replied_out_of_office",
+                  "lead_replied_wrong_person",
+                  "lead_replied_not_interested",
+                  "lead_replied_unsubscribed",
+                  "lead_replied_uncategorized",
+                  "lead_converted",
+                  "lead_lost",
+                  "blacklisted",
+                  "lead_replied_bounce"
+                ]
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookSamplesApiResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "validation_failed",
+                    "message": "One or more fields are invalid.",
+                    "status": 400,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "details": [
+                      "name should not be empty"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "unauthenticated",
+                    "message": "Missing or invalid API key.",
+                    "status": 401,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks a required scope, or the plan does not include API access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authorization_error",
+                    "code": "permission_denied",
+                    "message": "This API key is missing the required scope.",
+                    "status": 403,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "not_found",
+                    "message": "Resource not found.",
+                    "status": 404,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded - retry after the interval in the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Retry after the interval in the Retry-After header.",
+                    "status": 429,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "retryAfter": 30
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Get sample events",
+        "tags": [
+          "Webhooks"
+        ]
+      }
+    },
+    "/v1/webhooks/{id}": {
+      "get": {
+        "description": "One webhook.\n\nRequires one of the following scopes: `webhooks:read`, `webhooks:all`, `all:read`, `all:all`.",
+        "operationId": "webhooks_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "example": "3f6d8a10-52c7-4e9b-8f34-6b1d0c2e7a95",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookApiDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "validation_failed",
+                    "message": "One or more fields are invalid.",
+                    "status": 400,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "details": [
+                      "name should not be empty"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "unauthenticated",
+                    "message": "Missing or invalid API key.",
+                    "status": 401,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks a required scope, or the plan does not include API access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authorization_error",
+                    "code": "permission_denied",
+                    "message": "This API key is missing the required scope.",
+                    "status": 403,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "not_found",
+                    "message": "Resource not found.",
+                    "status": 404,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded - retry after the interval in the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Retry after the interval in the Retry-After header.",
+                    "status": 429,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "retryAfter": 30
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Get a webhook",
+        "tags": [
+          "Webhooks"
+        ]
+      },
+      "delete": {
+        "description": "Events stop at once, including the ones waiting for a retry.\n\nRequires one of the following scopes: `webhooks:write`, `webhooks:all`, `all:all`.",
+        "operationId": "webhooks_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "example": "3f6d8a10-52c7-4e9b-8f34-6b1d0c2e7a95",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional. A unique key you generate (max 255 chars, such as a UUID) that makes this request safe to retry. Retrying with the same key replays the original response instead of repeating the operation. Reusing a key with a different body returns `422`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "example": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteWebhookApiResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body or parameters failed validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "validation_failed",
+                    "message": "One or more fields are invalid.",
+                    "status": 400,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "details": [
+                      "name should not be empty"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "unauthenticated",
+                    "message": "Missing or invalid API key.",
+                    "status": 401,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks a required scope, or the plan does not include API access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "authorization_error",
+                    "code": "permission_denied",
+                    "message": "This API key is missing the required scope.",
+                    "status": 403,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "not_found",
+                    "message": "Resource not found.",
+                    "status": 404,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with current state - e.g. a request with the same Idempotency-Key is still being processed, or the operation partially applied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "conflict",
+                    "message": "The request conflicts with an existing resource.",
+                    "status": 409,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The Idempotency-Key was already used with a different request body. Use a new key for a new operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "idempotency_key_reused",
+                    "message": "The Idempotency-Key was already used with a different request body. Use a new key for a new operation.",
+                    "status": 422,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded - retry after the interval in the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Retry after the interval in the Retry-After header.",
+                    "status": 429,
+                    "requestId": "e4f1c0b2-6a3d-4b8e-9f21-0a1b2c3d4e5f",
+                    "retryAfter": 30
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Delete a webhook",
+        "tags": [
+          "Webhooks"
+        ]
+      }
     }
   },
   "info": {
@@ -11294,6 +12109,10 @@
     {
       "name": "Analytics",
       "description": "Engagement reporting – per campaign, over time, and across the workspace."
+    },
+    {
+      "name": "Webhooks",
+      "description": "Send events of the workspace - replies, status changes, sends, opens, clicks, bounces - to a URL of yours."
     },
     {
       "name": "Lead Finder",
@@ -12009,11 +12828,25 @@
             "items": {
               "$ref": "#/components/schemas/LeadApiDto"
             }
+          },
+          "campaignStatus": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "scheduled",
+              "active",
+              "paused",
+              "completed",
+              "failed"
+            ],
+            "example": "active",
+            "description": "Status of the campaign. An `active` one starts emailing the new leads right away; a `completed` one sends them nothing."
           }
         },
         "required": [
           "summary",
-          "leads"
+          "leads",
+          "campaignStatus"
         ]
       },
       "VerifyLeadsApiDto": {
@@ -12400,6 +13233,15 @@
             },
             "description": "Data types for custom-field columns (text | url | number | date | image; applied on first definition)."
           },
+          "customFieldsMode": {
+            "type": "string",
+            "enum": [
+              "replace",
+              "merge"
+            ],
+            "default": "replace",
+            "description": "What happens to the custom fields of this campaign that `customFields` leaves out: `replace` clears them, `merge` keeps them. A field sent as `null` is cleared in both modes."
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -12414,7 +13256,7 @@
               "lead_lost",
               "blacklisted"
             ],
-            "description": "Only user-settable statuses are allowed; platform-managed ones such as `email_sent` or `scheduled` are rejected. Reply-based statuses (`lead_replied_*`, `lead_converted`) require the lead to have already replied. `lead_lost` and `blacklisted` can be set at any time. `lead_replied_unsubscribed` and `blacklisted` also add the address to the workspace blocklist: the person gets no more emails from any campaign, and their leads in other campaigns become `blacklisted`."
+            "description": "Only user-settable statuses are allowed; platform-managed ones such as `email_sent` or `scheduled` are rejected. Reply-based statuses (`lead_replied_*`, `lead_converted`) require the lead to have already replied. `lead_replied_unsubscribed`, `lead_lost` and `blacklisted` do not need a reply. The status of a bounced lead (`lead_replied_bounce`) cannot be changed. `lead_replied_unsubscribed` stops the emails of this campaign and its subsequences to the person. `blacklisted` also adds the address to the workspace blocklist: the person gets no more emails from any campaign, and their leads in other campaigns become `blacklisted`."
           }
         }
       },
@@ -12527,7 +13369,7 @@
               "lead_lost",
               "blacklisted"
             ],
-            "description": "Required for `set_status`. Only user-settable statuses are allowed; platform-managed ones such as `email_sent` or `scheduled` are rejected. Reply-based statuses (`lead_replied_*`, `lead_converted`) require the lead to have already replied. `lead_lost` and `blacklisted` can be set at any time. `lead_replied_unsubscribed` and `blacklisted` also add the address to the workspace blocklist: the person gets no more emails from any campaign, and their leads in other campaigns become `blacklisted`."
+            "description": "Required for `set_status`. Only user-settable statuses are allowed; platform-managed ones such as `email_sent` or `scheduled` are rejected. Reply-based statuses (`lead_replied_*`, `lead_converted`) require the lead to have already replied. `lead_replied_unsubscribed`, `lead_lost` and `blacklisted` do not need a reply. The status of a bounced lead (`lead_replied_bounce`) cannot be changed. `lead_replied_unsubscribed` stops the emails of this campaign and its subsequences to the person. `blacklisted` also adds the address to the workspace blocklist: the person gets no more emails from any campaign, and their leads in other campaigns become `blacklisted`."
           },
           "tags": {
             "description": "Required for `add_tags` / `remove_tags`.",
@@ -16109,6 +16951,11 @@
             "items": {
               "type": "string"
             }
+          },
+          "skipUnsubscribed": {
+            "type": "boolean",
+            "default": false,
+            "description": "For automatic replies: do not answer a person who unsubscribed or whose address is on the workspace blocklist. The request then fails with `409 recipient_unsubscribed` and nothing is sent."
           }
         },
         "required": [
@@ -17855,11 +18702,12 @@
             "type": "string",
             "enum": [
               "now",
+              "subsequence",
               "delay",
               "date"
             ],
             "example": "now",
-            "description": "`now` - first email at the next sending window; `delay` - after `days` days; `date` - on `date` (YYYY-MM-DD, at the start of that day's sending window)."
+            "description": "`now` - first email at the next sending window; `subsequence` - as the subsequence is set to start (its `settings.start`); `delay` - after `days` days; `date` - on `date` (YYYY-MM-DD, at the start of that day's sending window)."
           },
           "days": {
             "type": "integer",
@@ -18670,6 +19518,586 @@
         "required": [
           "data",
           "meta"
+        ]
+      },
+      "WebhookApiDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "3f6d8a10-52c7-4e9b-8f34-6b1d0c2e7a95"
+          },
+          "apiKeyId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "1f7a2c5e-8b3d-4f60-9c1a-5e2d7b8f4a63",
+            "description": "The API key that created the webhook (`GET /v1/api-keys`): the webhook is deleted with it."
+          },
+          "host": {
+            "type": "string",
+            "example": "example.com",
+            "description": "The host events are sent to. The full URL is never returned: whoever has it can post to it."
+          },
+          "events": {
+            "type": "array",
+            "example": [
+              "lead_replied"
+            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "lead_replied",
+                "lead_status_changed",
+                "email_sent",
+                "email_opened",
+                "email_clicked",
+                "email_bounced",
+                "unsubscribed",
+                "campaign_completed",
+                "lead_entered_subsequence"
+              ]
+            }
+          },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "example": "7d9f2b1c-4e6a-4c83-9b15-8a2f0e6d4c71"
+          },
+          "leadStatuses": {
+            "type": "array",
+            "nullable": true,
+            "example": [
+              "lead_replied_interested"
+            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "lead_replied_interested",
+                "lead_replied_meeting_request",
+                "lead_replied_out_of_office",
+                "lead_replied_wrong_person",
+                "lead_replied_not_interested",
+                "lead_replied_unsubscribed",
+                "lead_replied_uncategorized",
+                "lead_converted",
+                "lead_lost",
+                "blacklisted",
+                "lead_replied_bounce"
+              ]
+            }
+          },
+          "includeRepeatReplies": {
+            "type": "boolean",
+            "example": false
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "failing",
+              "disabled"
+            ],
+            "example": "active",
+            "description": "`failing` - the last attempt did not succeed (it is retried), or events were lost in the last 24 hours because the address is too slow. `disabled` - no more events are sent: the address accepted nothing for days, or the API key of the webhook has expired. Delete the webhook and create it again."
+          },
+          "lastError": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Why the webhook is not `active`; null when it is."
+          },
+          "lastDeliveredAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When an event was last delivered, to the minute."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "apiKeyId",
+          "host",
+          "events",
+          "includeRepeatReplies",
+          "status",
+          "createdAt"
+        ]
+      },
+      "WebhookListApiResponseDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "description": "Newest first; all of them - the list is not paginated.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebhookApiDto"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "WebhookEventCampaignDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "7d9f2b1c-4e6a-4c83-9b15-8a2f0e6d4c71"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "example": "Q4 outreach"
+          },
+          "url": {
+            "type": "string",
+            "example": "https://app.mailbeast.ai/campaigns/7d9f2b1c-4e6a-4c83-9b15-8a2f0e6d4c71/insights"
+          }
+        },
+        "required": [
+          "id",
+          "url"
+        ]
+      },
+      "WebhookEventSubsequenceDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "example": "Interested follow-up"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "WebhookEventLeadDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "contactId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The person in Contacts."
+          },
+          "email": {
+            "type": "string",
+            "nullable": true,
+            "example": "jane@acme.com"
+          },
+          "firstName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Jane"
+          },
+          "lastName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Doe"
+          },
+          "companyName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Acme Inc"
+          },
+          "jobTitle": {
+            "type": "string",
+            "nullable": true,
+            "example": "VP Sales"
+          },
+          "website": {
+            "type": "string",
+            "nullable": true,
+            "example": "https://acme.com"
+          },
+          "linkedinProfile": {
+            "type": "string",
+            "nullable": true,
+            "example": "https://www.linkedin.com/in/janedoe"
+          },
+          "location": {
+            "type": "string",
+            "nullable": true,
+            "example": "New York, US"
+          },
+          "tags": {
+            "example": [
+              "vip"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "customFields": {
+            "type": "object",
+            "additionalProperties": true,
+            "example": {
+              "industry": "SaaS"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_contacted",
+              "scheduled",
+              "email_sent",
+              "failed",
+              "skipped",
+              "lead_replied_interested",
+              "lead_replied_meeting_request",
+              "lead_replied_out_of_office",
+              "lead_replied_bounce",
+              "lead_replied_wrong_person",
+              "lead_replied_not_interested",
+              "lead_replied_unsubscribed",
+              "lead_replied_uncategorized",
+              "lead_converted",
+              "lead_lost",
+              "blacklisted",
+              null
+            ],
+            "nullable": true,
+            "example": "lead_replied_interested"
+          },
+          "previousStatus": {
+            "type": "string",
+            "enum": [
+              "not_contacted",
+              "scheduled",
+              "email_sent",
+              "failed",
+              "skipped",
+              "lead_replied_interested",
+              "lead_replied_meeting_request",
+              "lead_replied_out_of_office",
+              "lead_replied_bounce",
+              "lead_replied_wrong_person",
+              "lead_replied_not_interested",
+              "lead_replied_unsubscribed",
+              "lead_replied_uncategorized",
+              "lead_converted",
+              "lead_lost",
+              "blacklisted",
+              null
+            ],
+            "nullable": true,
+            "example": null,
+            "description": "The status before the change - in `lead_status_changed`."
+          }
+        },
+        "required": [
+          "tags",
+          "customFields"
+        ]
+      },
+      "WebhookEventMailboxDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "example": "tom@yourcompany.com"
+          }
+        },
+        "required": [
+          "id",
+          "email"
+        ]
+      },
+      "WebhookEventReplyDto": {
+        "type": "object",
+        "properties": {
+          "emailId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Answer it with `POST /v1/emails/{id}/reply`."
+          },
+          "threadId": {
+            "type": "string",
+            "nullable": true
+          },
+          "subject": {
+            "type": "string",
+            "nullable": true,
+            "example": "Re: Quick question"
+          },
+          "text": {
+            "type": "string",
+            "nullable": true,
+            "example": "Sounds good, can we talk on Thursday?",
+            "description": "What the lead wrote, without the quoted conversation. Null when the message is too large; see `preview`."
+          },
+          "preview": {
+            "type": "string",
+            "nullable": true,
+            "example": "Sounds good, can we talk…"
+          },
+          "from": {
+            "type": "string",
+            "nullable": true,
+            "example": "jane@acme.com"
+          },
+          "mailbox": {
+            "nullable": true,
+            "description": "Your mailbox that got the reply.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebhookEventMailboxDto"
+              }
+            ]
+          },
+          "isFirstReply": {
+            "type": "boolean",
+            "example": true
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "description": "The conversation in the dashboard."
+          }
+        },
+        "required": [
+          "emailId",
+          "isFirstReply"
+        ]
+      },
+      "WebhookEventMetricsDto": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "number",
+            "example": 1200
+          },
+          "delivered": {
+            "type": "number",
+            "example": 1184
+          }
+        },
+        "required": [
+          "sent",
+          "delivered"
+        ]
+      },
+      "WebhookEventApiDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same event may be delivered more than once: skip a pair of `id` and `event` you have already handled."
+          },
+          "event": {
+            "type": "string",
+            "enum": [
+              "lead_replied",
+              "lead_status_changed",
+              "email_sent",
+              "email_opened",
+              "email_clicked",
+              "email_bounced",
+              "unsubscribed",
+              "campaign_completed",
+              "lead_entered_subsequence"
+            ],
+            "example": "lead_replied"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "campaign": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebhookEventCampaignDto"
+              }
+            ]
+          },
+          "subsequence": {
+            "nullable": true,
+            "description": "The subsequence the event came from; `campaign` and `lead` are then those of its campaign.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebhookEventSubsequenceDto"
+              }
+            ]
+          },
+          "lead": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebhookEventLeadDto"
+              }
+            ]
+          },
+          "reply": {
+            "nullable": true,
+            "description": "In `lead_replied`.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebhookEventReplyDto"
+              }
+            ]
+          },
+          "emailSubject": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "In `email_sent`."
+          },
+          "link": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "The clicked link, in `email_clicked`."
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Why the email bounced, in `email_bounced`."
+          },
+          "metrics": {
+            "nullable": true,
+            "description": "In `campaign_completed`.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebhookEventMetricsDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "event",
+          "occurredAt"
+        ]
+      },
+      "CreateWebhookApiDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "example": "https://example.com/hooks/mailbeast",
+            "maxLength": 2048,
+            "description": "Where events are sent as `POST` with a JSON body. HTTPS only, a public host name (not an IP address); redirects are not followed."
+          },
+          "events": {
+            "type": "array",
+            "example": [
+              "lead_replied"
+            ],
+            "description": "`lead_replied` - a lead replied (auto-replies and bounces are not replies). `lead_status_changed` - a lead got a reply category or a final status: from AI, a person, the API, the unsubscribe link or a bounce. `unsubscribed` - by the link, by a reply, or marked so by a person or the API. `campaign_completed` - the campaign finished: every lead got every step, or its end date came.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "lead_replied",
+                "lead_status_changed",
+                "email_sent",
+                "email_opened",
+                "email_clicked",
+                "email_bounced",
+                "unsubscribed",
+                "campaign_completed",
+                "lead_entered_subsequence"
+              ]
+            }
+          },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "example": "7d9f2b1c-4e6a-4c83-9b15-8a2f0e6d4c71",
+            "description": "Only events of this campaign and its subsequences. Omit for the whole workspace. A webhook of a deleted campaign gets no new events; delete it when you no longer need it."
+          },
+          "leadStatuses": {
+            "type": "array",
+            "nullable": true,
+            "example": [
+              "lead_replied_interested",
+              "lead_replied_meeting_request"
+            ],
+            "description": "Only leads with one of these statuses. Applies to `lead_replied` (the status the reply got) and `lead_status_changed` (the new status); other events ignore it. Omit for any status.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "lead_replied_interested",
+                "lead_replied_meeting_request",
+                "lead_replied_out_of_office",
+                "lead_replied_wrong_person",
+                "lead_replied_not_interested",
+                "lead_replied_unsubscribed",
+                "lead_replied_uncategorized",
+                "lead_converted",
+                "lead_lost",
+                "blacklisted",
+                "lead_replied_bounce"
+              ]
+            }
+          },
+          "includeRepeatReplies": {
+            "type": "boolean",
+            "default": false,
+            "description": "For `lead_replied`: also send the lead’s later replies. By default only the first reply is sent - the one AI categorizes. An out-of-office message is not a reply: the first real reply after it is sent, but without a category of its own (`lead.status` is the current status of the lead)."
+          }
+        },
+        "required": [
+          "url",
+          "events"
+        ]
+      },
+      "WebhookSamplesApiResponseDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebhookEventApiDto"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "DeleteWebhookApiResponseDto": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "success"
         ]
       }
     }

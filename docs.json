@@ -39,6 +39,7 @@
               "leads",
               "contacts",
               "email-verification",
+              "webhooks",
               "workspace",
               "analytics"
             ]
@@ -150,6 +151,17 @@
               "POST /v1/email-verifications/bulk",
               "GET /v1/email-verifications/bulk/{id}",
               "GET /v1/email-verifications/bulk/{id}/results"
+            ]
+          },
+          {
+            "group": "Webhooks",
+            "openapi": "openapi.json",
+            "pages": [
+              "POST /v1/webhooks",
+              "GET /v1/webhooks",
+              "GET /v1/webhooks/samples",
+              "GET /v1/webhooks/{id}",
+              "DELETE /v1/webhooks/{id}"
             ]
           },
           {
