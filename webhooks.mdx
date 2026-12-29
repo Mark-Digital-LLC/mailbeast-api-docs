@@ -44,7 +44,7 @@ refused with `409`.
 | Event | When |
 | --- | --- |
 | `lead_replied` | A lead replied, and the reply has its category. Out-of-office messages and bounces are not sent. The first real reply after an out-of-office message is sent without a category of its own: `lead.status` is the current status of the lead |
-| `lead_status_changed` | A lead got a new status: from the category of a reply, by hand, from an integration, the unsubscribe link or a bounce |
+| `lead_status_changed` | A lead got a new status: from the category of a reply, by hand, from an integration, an unsubscribe or a bounce |
 | `email_sent` | A campaign email was sent |
 | `email_opened` | A lead opened a campaign email |
 | `email_clicked` | A lead clicked a tracked link |

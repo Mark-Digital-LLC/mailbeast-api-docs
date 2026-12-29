@@ -20015,7 +20015,7 @@
             "example": [
               "lead_replied"
             ],
-            "description": "`lead_replied` - a lead replied (auto-replies and bounces are not replies). `lead_status_changed` - a lead got a reply category or a final status: from AI, a person, the API, the unsubscribe link or a bounce. `unsubscribed` - by the link, by a reply, or marked so by a person or the API. `campaign_completed` - the campaign finished: every lead got every step, or its end date came.",
+            "description": "`lead_replied` - a lead replied (auto-replies and bounces are not replies). `lead_status_changed` - a lead got a reply category or a final status: from AI, a person, the API, an unsubscribe or a bounce. `unsubscribed` - by the link, by a reply, or marked so by a person or the API. `campaign_completed` - the campaign finished: every lead got every step, or its end date came.",
             "items": {
               "type": "string",
               "enum": [
