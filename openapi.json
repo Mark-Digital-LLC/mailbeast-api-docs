@@ -3662,7 +3662,7 @@
     },
     "/v1/campaigns/{id}/test-email": {
       "post": {
-        "description": "Send yourself a rendered preview of one step variant before launching. It goes from a real mailbox and counts toward that mailbox's daily limit, but not your monthly quota. Capped at 12 per day per workspace.\n\nRequires one of the following scopes: `campaigns:lifecycle`, `campaigns:all`, `all:all`.",
+        "description": "Send yourself a rendered preview of one step variant before launching. It goes from a real mailbox and counts toward that mailbox's daily limit, but not your monthly quota. The mailbox's `bcc` address gets no copy of it. Capped at 12 per day per workspace.\n\nRequires one of the following scopes: `campaigns:lifecycle`, `campaigns:all`, `all:all`.",
         "operationId": "campaigns_sendTestEmail",
         "parameters": [
           {
@@ -15334,7 +15334,7 @@
           "campaignSlowRamp": {
             "type": "boolean",
             "example": false,
-            "description": "Ramp campaign volume up gradually when the mailbox joins a campaign."
+            "description": "Grow the daily campaign limit of this mailbox gradually: 10 emails on its first day of sending, then 1 more after each day on which it really sent campaign emails, up to `maxEmailsPerDay` (30 a day is reached on day 21 of sending). Weekends and other days without sending do not count. If the mailbox already sent campaigns in the last 14 days, it starts from its busiest day instead, so its volume is not cut. If you raise `maxEmailsPerDay` later, the limit grows on from the volume it has reached. Warmup and test emails are not affected. `false` returns the full limit at once."
           },
           "signature": {
             "type": "string",
@@ -15345,7 +15345,7 @@
             "type": "string",
             "maxLength": 254,
             "example": "archive@acme.com",
-            "description": "BCC every email from this mailbox to this address."
+            "description": "Send a hidden copy (BCC) of every email this mailbox sends to your leads: campaign and subsequence steps, replies and forwards, scheduled ones included. Warmup emails and test emails are not copied. The copy uses no extra email of your plan or of the daily limit, although your email provider may count it as one more recipient. If the copy cannot be delivered, the lead still gets the email and is not marked as bounced. An address on the blacklist of your workspace is refused; if you blacklist it later, emails go out without the copy. The copy is the same email, so opening it, clicking a link or unsubscribing in it counts as if the lead did it."
           },
           "replyToAddress": {
             "type": "string",
@@ -15827,7 +15827,7 @@
           "campaignSlowRamp": {
             "type": "boolean",
             "example": false,
-            "description": "Ramp campaign volume up gradually when the mailbox joins a campaign."
+            "description": "Whether the daily campaign limit grows gradually up to `maxEmailsPerDay`, a step for each day of sending. A mailbox that had this on before the growth was introduced keeps its full limit; turn it off and on to start growing from the volume it already sends."
           },
           "replyToAddress": {
             "type": "string",
@@ -15844,7 +15844,8 @@
           "bcc": {
             "type": "string",
             "nullable": true,
-            "example": "archive@acme.com"
+            "example": "archive@acme.com",
+            "description": "Gets a hidden copy (BCC) of the emails this mailbox sends to your leads."
           },
           "automationLanguage": {
             "type": "string",
@@ -16064,7 +16065,8 @@
           },
           "campaignSlowRamp": {
             "type": "boolean",
-            "example": false
+            "example": false,
+            "description": "Grow the daily campaign limit of this mailbox gradually: 10 emails on its first day of sending, then 1 more after each day on which it really sent campaign emails, up to `maxEmailsPerDay` (30 a day is reached on day 21 of sending). Weekends and other days without sending do not count. If the mailbox already sent campaigns in the last 14 days, it starts from its busiest day instead, so its volume is not cut. If you raise `maxEmailsPerDay` later, the limit grows on from the volume it has reached. Warmup and test emails are not affected. `false` returns the full limit at once. Sending `true` again does not restart it."
           },
           "signature": {
             "type": "string",
@@ -16074,7 +16076,8 @@
           "bcc": {
             "type": "string",
             "maxLength": 254,
-            "example": "archive@acme.com"
+            "example": "archive@acme.com",
+            "description": "Send a hidden copy (BCC) of every email this mailbox sends to your leads: campaign and subsequence steps, replies and forwards, scheduled ones included. Warmup emails and test emails are not copied. The copy uses no extra email of your plan or of the daily limit, although your email provider may count it as one more recipient. If the copy cannot be delivered, the lead still gets the email and is not marked as bounced. An address on the blacklist of your workspace is refused; if you blacklist it later, emails go out without the copy. The copy is the same email, so opening it, clicking a link or unsubscribing in it counts as if the lead did it. Pass `\"\"` to clear it."
           },
           "replyToAddress": {
             "type": "string",
@@ -16237,7 +16240,8 @@
           },
           "campaignSlowRamp": {
             "type": "boolean",
-            "example": false
+            "example": false,
+            "description": "Grow the daily campaign limit of this mailbox gradually: 10 emails on its first day of sending, then 1 more after each day on which it really sent campaign emails, up to `maxEmailsPerDay` (30 a day is reached on day 21 of sending). Weekends and other days without sending do not count. If the mailbox already sent campaigns in the last 14 days, it starts from its busiest day instead, so its volume is not cut. If you raise `maxEmailsPerDay` later, the limit grows on from the volume it has reached. Warmup and test emails are not affected. `false` returns the full limit at once. Sending `true` again does not restart it."
           },
           "signature": {
             "type": "string",
@@ -16246,7 +16250,8 @@
           "bcc": {
             "type": "string",
             "maxLength": 254,
-            "example": "archive@acme.com"
+            "example": "archive@acme.com",
+            "description": "Send a hidden copy (BCC) of every email this mailbox sends to your leads: campaign and subsequence steps, replies and forwards, scheduled ones included. Warmup emails and test emails are not copied. The copy uses no extra email of your plan or of the daily limit, although your email provider may count it as one more recipient. If the copy cannot be delivered, the lead still gets the email and is not marked as bounced. An address on the blacklist of your workspace is refused; if you blacklist it later, emails go out without the copy. The copy is the same email, so opening it, clicking a link or unsubscribing in it counts as if the lead did it. Pass `\"\"` to clear it."
           },
           "automationLanguage": {
             "type": "string",
@@ -16608,6 +16613,7 @@
           },
           "bcc": {
             "example": [],
+            "description": "On an email you sent: the mailbox's `bcc` address, if it got a copy.",
             "type": "array",
             "items": {
               "type": "string"
@@ -16817,6 +16823,7 @@
           },
           "bcc": {
             "example": [],
+            "description": "On an email you sent: the mailbox's `bcc` address, if it got a copy.",
             "type": "array",
             "items": {
               "type": "string"
