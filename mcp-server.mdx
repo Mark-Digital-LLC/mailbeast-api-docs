@@ -16,8 +16,9 @@ workspace and what the assistant may do; no API key to copy.
 
 ## Requirements
 
-- A MailBeast workspace on **Pro+** or **The Beast** (or an enterprise plan with API access) -
-  the same access as the [REST API](/authentication).
+- A MailBeast workspace in the **14-day free trial**, on **Pro+** or **The Beast** (or an enterprise
+  plan with API access) - the same access as the [REST API](/authentication). A new account can start
+  the trial right on the page that connects the app.
 - You are an **owner or admin** of that workspace. Other roles can't connect apps.
 - To send email (campaigns, replies, test emails): at least one connected sending mailbox.
 - An AI app that supports remote MCP servers: Claude (web, desktop, mobile, Claude
@@ -229,8 +230,8 @@ Reference tab) - the MCP server adds no permissions of its own.
 ### Subsequences
 
 Follow-up flows of a campaign that start on a lead status, a reply, an open, a click
-or a finished sequence - from the same mailbox, in the same thread. See
-[Subsequences](/subsequences).
+or a finished sequence - from the same mailbox, in the same thread. They need Pro+ or
+above: the free trial does not include them. See [Subsequences](/subsequences).
 
 | Tool | What it does | Access |
 | --- | --- | --- |
@@ -304,7 +305,8 @@ or a finished sequence - from the same mailbox, in the same thread. See
 
 | Symptom | What to do |
 | --- | --- |
-| "You don't have a workspace on Pro+ or higher" | MCP needs Pro+ or The Beast (or enterprise with API access). Change the plan of a workspace in the dashboard, then come back to this tab |
+| "You don't have a workspace on Pro+ or higher" | Your trial is over, or the workspace is on Starter or Free. MCP works in the free trial, on Pro+, The Beast, and enterprise with API access. Change the plan of a workspace in the dashboard, then come back to this tab |
+| "MailBeast MCP is not available on this plan" | The trial ended, or the plan changed to Starter or Free. Upgrade to Pro+ or above: the connection is kept and works again. After 90 days without use, connect the app again |
 | "Only workspace owners and admins can connect apps" | Ask an owner or admin of that workspace to connect, or to change your role |
 | "This connection request has expired" | A sign-in request lasts 30 minutes and works once - start connecting again from the app |
 | The assistant has no tools to create, change or send | You connected with **Make changes and send email** off. Connect again with it on and delete the old key |

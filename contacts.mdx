@@ -66,11 +66,11 @@ to 50 tags of up to 64 characters each in a request. Since an upsert adds tags t
 has, a person can end up with more than 50. An email repeated in the same request is one person (`summary.duplicates`).
 `results` lists every valid email once, in request order, with its `contactId` and `outcome`.
 
-Contact storage is unlimited under fair use. If the workspace stores more contacts than fair use
-covers, new people are not saved (`outcome: over_storage_limit`, `contactId: null`) while existing
-ones are still updated. If nobody in the request can be saved (every valid email is a new person
-and none of them fit), the request fails with `402 plan_limit_exceeded`. Use the chat in the
-MailBeast dashboard to request more.
+Contact storage is 300 contacts in the free trial and unlimited under fair use on Pro+ and above. When
+there is no room, new people are not saved (`outcome: over_storage_limit`, `contactId: null`) while
+existing ones are still updated. If nobody in the request can be saved (every valid email is a new
+person and none of them fit), the request fails with `402 plan_limit_exceeded`. In the trial, delete
+contacts or upgrade to Pro+ or above; on Pro+ and above, use the chat in the MailBeast dashboard to request more.
 
 <Note>
 A request takes up to 1,000 people and its body is limited to 1 MB. A bigger body fails with `413 request_too_large`, before anything is saved: split the people into smaller requests (1,000 people with full profiles and custom fields can exceed 1 MB).

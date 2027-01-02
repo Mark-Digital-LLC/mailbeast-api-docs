@@ -72,10 +72,11 @@ A missing or empty value never erases a field, and adding leads never removes a 
 `summary.existingContacts` counts these
 people by outcome: `updated`, `unchanged` (nothing new to write) and `skipped`.
 
-Contact storage is unlimited under fair use. If a workspace stores more contacts than fair use
-covers, emails that would be new contacts are skipped and counted in `summary.overStorageLimit`;
-leads whose contact already exists are still added. If none of the leads can be added, the request
-fails with `402 plan_limit_exceeded`. Use the chat in the MailBeast dashboard to request more.
+Contact storage is 300 contacts in the free trial and unlimited under fair use on Pro+ and above. When
+there is no room, emails that would be new contacts are skipped and counted in
+`summary.overStorageLimit`; leads whose contact already exists are still added. If none of the leads
+can be added, the request fails with `402 plan_limit_exceeded`. In the trial, delete contacts or
+upgrade to Pro+ or above; on Pro+ and above, use the chat in the MailBeast dashboard to request more.
 
 ## List and filter
 

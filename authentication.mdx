@@ -13,6 +13,9 @@ curl https://api.mailbeast.ai/v1/api-keys \
 The key identifies **both** the caller and the workspace - you never put an
 organization id in the path. A missing, deleted or expired key returns `401`.
 
+The API works in the 14-day free trial, on Pro+ and The Beast, and on enterprise plans with API
+access. On other plans keys are kept, but requests return `403`.
+
 ## Scopes
 
 Keys are least-privilege: each carries only the scopes it needs, and every route
@@ -70,6 +73,9 @@ key in the workspace, so minting extra keys does not raise your ceiling.
 | Limit | Window | Scope |
 | --- | --- | --- |
 | **120 requests** | 60 seconds | Per workspace (organization) |
+
+Workspaces in the free trial can get a `429` before that when many of them send requests at the same moment.
+`Retry-After` is then a few seconds.
 
 Exceed the limit and you get `429` with a `Retry-After` header (seconds) and the
 standard error envelope:

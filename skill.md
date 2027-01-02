@@ -18,7 +18,7 @@ discovery. Docs: https://developer.mailbeast.ai (full page list: `/llms.txt`).
   the user picks the workspace and read-only or read + write); scripts send the same
   API key as a Bearer header. Never put a key in the URL. It lists only the tools
   the connection's permissions allow.
-- API access requires the Pro+ or The Beast plan, or an enterprise contract (`403` otherwise).
+- API access: the free trial, Pro+, The Beast, or an enterprise contract (`403` otherwise).
 - Scopes are `resource:action` (`campaigns:read`, `leads:write`, `emails:send`, …)
   plus wildcards (`campaigns:all`, `all:read`, `all:all`). `apikeys:manage` is never
   covered by a wildcard.
@@ -116,7 +116,8 @@ discovery. Docs: https://developer.mailbeast.ai (full page list: `/llms.txt`).
   `leadStatuses`, `includeRepeatReplies`; `GET /v1/webhooks`, `GET|DELETE /v1/webhooks/{id}`.
   `GET /v1/webhooks/samples?event=…` shows the body on the workspace's own data. Answer `2xx`
   within 10 seconds; an event can repeat, dedupe by `id` + `event`; `410` deletes the webhook.
-  A webhook is deleted together with the API key that created it. Up to 200 per workspace.
+  A webhook is deleted together with the API key that created it. Up to 200 per workspace,
+  10 in the free trial (`409` after that).
   Scopes `webhooks:read` / `webhooks:write`: both expose leads and the text of their replies.
 - **Subsequences** (follow-up flows of a campaign that start on a lead status, reply,
   open, click or a finished sequence): `GET|POST /v1/campaigns/{id}/subsequences`,

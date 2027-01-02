@@ -36,8 +36,8 @@ It needs the `webhooks:write` scope. Events carry the details of leads and the t
 `webhooks` scopes only to a key you trust with that. A webhook belongs to the API key that created it: when the key is
 deleted or expires, its events stop.
 
-The same request sent again returns the webhook you already have. A workspace can have 200 webhooks; the next one is
-refused with `409`.
+The same request sent again returns the webhook you already have. A workspace can have 200 webhooks, 10 in
+the free trial; the next one is refused with `409`.
 
 ## Events
 
