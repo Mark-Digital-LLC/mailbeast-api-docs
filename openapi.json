@@ -9840,7 +9840,7 @@
         ]
       },
       "post": {
-        "description": "Create or update 1-1,000 people, matched by email. `mode` decides what happens to people who already exist (default `fill_empty`); a missing or empty value never erases a field, and the tags you send are added to the person's (an upsert never removes a tag; PATCH replaces them). A contact that fails validation is reported in `invalidRows` and the rest are saved. New people beyond the fair use of contact storage are not saved (`over_storage_limit`); if nobody in the request can be saved (all valid emails are new people and none fit), the request fails with 402. The body is limited to 1 MB: a bigger one fails with 413 `request_too_large`, so send full profiles in smaller requests.\n\nRequires one of the following scopes: `contacts:write`, `contacts:all`, `all:all`.",
+        "description": "Create or update 1-1,000 people, matched by email. `mode` decides what happens to people who already exist (default `fill_empty`); a missing or empty value never erases a field, and the tags you send are added to the person's (an upsert never removes a tag; PATCH replaces them). A contact that fails validation is reported in `invalidRows` and the rest are saved. New people the contact storage has no room for (the limit of the trial, fair use on Pro+ and above) are not saved (`over_storage_limit`); if nobody in the request can be saved (all valid emails are new people and none fit), the request fails with 402. The body is limited to 1 MB: a bigger one fails with 413 `request_too_large`, so send full profiles in smaller requests.\n\nRequires one of the following scopes: `contacts:write`, `contacts:all`, `all:all`.",
         "operationId": "contacts_upsert",
         "parameters": [
           {
@@ -11374,7 +11374,7 @@
         ]
       },
       "post": {
-        "description": "Subscribe a URL to events of the workspace. Each event is a `POST` whose body is one `WebhookEventApiDto` - see it with `GET /v1/webhooks/samples`. Answer `2xx` within 10 seconds. A timeout, `408`, `425`, `429` or `5xx` is retried for about 20 minutes; `410` deletes the webhook. The webhook belongs to the API key that created it: deleting the key deletes it. The same request again returns the webhook that already exists. A workspace can have 200 webhooks.\n\nRequires one of the following scopes: `webhooks:write`, `webhooks:all`, `all:all`.",
+        "description": "Subscribe a URL to events of the workspace. Each event is a `POST` whose body is one `WebhookEventApiDto` - see it with `GET /v1/webhooks/samples`. Answer `2xx` within 10 seconds. A timeout, `408`, `425`, `429` or `5xx` is retried for about 20 minutes; `410` deletes the webhook. The webhook belongs to the API key that created it: deleting the key deletes it. The same request again returns the webhook that already exists. A workspace can have 200 webhooks, 10 in the free trial.\n\nRequires one of the following scopes: `webhooks:write`, `webhooks:all`, `all:all`.",
         "operationId": "webhooks_create",
         "parameters": [
           {
@@ -12795,7 +12795,7 @@
           "overStorageLimit": {
             "type": "number",
             "example": 0,
-            "description": "Skipped: these emails would be new contacts, and the workspace already stores more contacts than fair use covers. Leads whose contact already exists are always added. Use the chat in the MailBeast dashboard to request more."
+            "description": "Skipped: these emails would be new contacts, and the contact storage of the workspace has no room for them (the limit of the trial, fair use on Pro+ and above). Leads whose contact already exists are always added."
           },
           "existingContacts": {
             "description": "Created leads whose person already existed in Contacts, by what `mode` did to their details: `updated`, `unchanged` (nothing to change), `skipped` (`mode: skip`).",
@@ -14414,7 +14414,7 @@
           "overStorageLimit": {
             "type": "number",
             "example": 0,
-            "description": "New emails skipped because the contact storage of the workspace has no room for them (fair use reached)."
+            "description": "New emails skipped because the contact storage of the workspace has no room for them (the limit of the trial, fair use on Pro+ and above)."
           }
         },
         "required": [
@@ -15026,7 +15026,7 @@
             "type": "string",
             "format": "date-time",
             "nullable": true,
-            "description": "When the current paid period ends - it renews then, or ends if `cancelAtPeriodEnd` is true. Null with no active subscription."
+            "description": "When the current paid period ends - it renews then, or ends if `cancelAtPeriodEnd` is true. In the free trial: when the trial ends, it does not renew. Null with no active subscription."
           },
           "cancelAtPeriodEnd": {
             "type": "boolean",
@@ -19232,7 +19232,7 @@
               "skipped",
               "over_storage_limit"
             ],
-            "description": "`created` new person; `updated` existing person, fields changed; `unchanged` nothing to change; `skipped` existing person left as is (`mode: skip`); `over_storage_limit` new person not saved: contact storage is at its fair use."
+            "description": "`created` new person; `updated` existing person, fields changed; `unchanged` nothing to change; `skipped` existing person left as is (`mode: skip`); `over_storage_limit` new person not saved: the contact storage of the workspace has no room (the limit of the trial, fair use on Pro+ and above)."
           }
         },
         "required": [
